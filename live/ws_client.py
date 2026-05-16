@@ -108,10 +108,14 @@ class BinanceWS:
                     "WS watchdog: silent %.0fs while marked connected — forcing reconnect",
                     stale_s,
                 )
-                try:
-                    self.ws.close()
-                except Exception:  # noqa: BLE001
-                    pass
+                self.connected = False
+                sock = self.ws
+                self.ws = None
+                if sock is not None:
+                    try:
+                        sock.close()
+                    except Exception:  # noqa: BLE001
+                        pass
 
     # ---- WS handlers ---------------------------------------------------
 
@@ -126,6 +130,7 @@ class BinanceWS:
 
     def _on_error(self, ws, err):
         log.warning("WS error: %s", err)
+        self.connected = False
 
     def _on_message(self, ws, message: str):
         self.last_msg_ts = time.time()
@@ -155,4 +160,6 @@ class BinanceWS:
             log.exception("Callback failed for %s: %s", stream, e)
 
     def healthy(self) -> bool:
-        return self.connected and (time.time() - self.last_msg_ts) < config.HEARTBEAT_TIMEOUT_S
+        if self.last_msg_ts <= 0:
+            return False
+        return (time.time() - self.last_msg_ts) < float(config.HEARTBEAT_TIMEOUT_S)

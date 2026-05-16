@@ -148,7 +148,7 @@ def create_app(state) -> Flask:
 
         out.update({
             "ws_healthy": ws_ok,
-            "ws_connected": ws.connected if ws else False,
+            "ws_connected": ws.healthy() if ws else False,
             "ws_last_msg_age_s": (
                 int(time.time() - ws.last_msg_ts) if ws and ws.last_msg_ts else None
             ),
