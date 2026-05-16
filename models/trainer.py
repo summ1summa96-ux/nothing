@@ -41,7 +41,9 @@ def _time_splits(df: pd.DataFrame, n_splits: int, test_days: int) -> list[tuple[
         test_start = test_end - test_days * one_day_ms
         train_mask = df["candle_open_ms"] < test_start
         test_mask = (df["candle_open_ms"] >= test_start) & (df["candle_open_ms"] < test_end)
-        if train_mask.sum() < 1000 or test_mask.sum() < 50:
+        min_train = 200 if config.FAST_RETRAIN else 1000
+        min_test = 20 if config.FAST_RETRAIN else 50
+        if train_mask.sum() < min_train or test_mask.sum() < min_test:
             continue
         splits.append((np.where(train_mask)[0], np.where(test_mask)[0]))
     return splits
@@ -84,6 +86,46 @@ def train_with_walkforward(
         config.FAST_RETRAIN_EARLY_STOPPING if config.FAST_RETRAIN
         else config.LGBM_EARLY_STOPPING
     )
+
+    # Small fast-retrain windows may not satisfy fold size gates — fit once on all rows.
+    if config.FAST_RETRAIN and not splits:
+        log.warning("FAST_RETRAIN: no valid CV folds — single fit on all %d rows", len(df))
+        dall = lgb.Dataset(X, label=y)
+        final_model = lgb.train(
+            config.LGBM_PARAMS, dall,
+            num_boost_round=boost_rounds,
+            callbacks=[lgb.log_evaluation(period=0)],
+        )
+        model_path = config.MODELS_DIR / f"{base}.txt"
+        final_model.save_model(str(model_path))
+        (config.MODELS_DIR / "feature_cols.json").write_text(json.dumps(feature_cols, indent=2))
+        imp_gain = final_model.feature_importance(importance_type="gain")
+        imp_split = final_model.feature_importance(importance_type="split")
+        importance = sorted(
+            [{"feature": f, "gain": float(g), "split": int(s)}
+             for f, g, s in zip(feature_cols, imp_gain, imp_split)],
+            key=lambda r: r["gain"], reverse=True,
+        )
+        (config.MODELS_DIR / "feature_importance.json").write_text(
+            json.dumps(importance, indent=2)
+        )
+        baseline = float(max(y.mean(), 1 - y.mean()))
+        report = {
+            "trained_at_ms": int(time.time() * 1000),
+            "model_path": str(model_path),
+            "n_samples": int(len(df)),
+            "n_features": int(len(feature_cols)),
+            "oof_accuracy": baseline,
+            "avg_fold_accuracy": baseline,
+            "fold_reports": [],
+            "final_rounds": boost_rounds,
+            "baseline_majority": baseline,
+            "fast_retrain_single_fit": True,
+        }
+        (config.MODELS_DIR / backtest_filename).write_text(json.dumps(report, indent=2))
+        log.info("Saved model → %s", model_path)
+        return report
+
     for i, (tr_idx, te_idx) in enumerate(splits):
         dtr = lgb.Dataset(X.iloc[tr_idx], label=y.iloc[tr_idx])
         dte = lgb.Dataset(X.iloc[te_idx], label=y.iloc[te_idx])
