@@ -1,4 +1,30 @@
-# Deploy to GitHub + run 24/7 in the cloud
+# Deploy to GitHub + run 24/7
+
+## Free approach (no debit card) — recommended on your Mac
+
+**Fly.io, Railway, and most “free” clouds now ask for a card** or cannot run this stack (websocket 24/7 + ~90 days of 1s data + hourly LightGBM training needs **GBs of RAM/disk**).
+
+**Best free setup:** keep the Mac on and install two background services (starts at login, restarts on crash):
+
+```bash
+cd "/Users/dharanidharan/Downloads/btc_predictor 2"
+./scripts/install_free_macos_24x7.sh
+```
+
+| What | URL / logs |
+|------|------------|
+| Dashboard | http://localhost:5003 |
+| Live app logs | `tail -f storage/logs/launchd.err.log` |
+| Hourly retrain logs | `tail -f storage/logs/retrain_launchd.err.log` |
+| Stop | `./scripts/uninstall_free_macos_24x7.sh` |
+
+**Keep the Mac awake** while you want 24/7: plug in power and disable sleep (System Settings → Battery).
+
+Code is already on GitHub for backup/CI; **runtime stays on your machine** — $0, no card.
+
+---
+
+## Paid cloud (optional)
 
 This repo includes a **Docker** image that runs:
 
@@ -118,38 +144,3 @@ Deploying needs **your** Fly.io account token — nobody else can create that fo
 **Actions → Deploy Fly.io → Run workflow.** See `.github/workflows/deploy-fly.yml`.
 
 Typical URL: `https://YOUR-UNIQUE-APP-NAME.fly.dev`.
-
----
-
-## 7) Free / “no debit card” options (realistic for this project)
-
-Many VPS-style hosts (Fly, Railway, etc.) **ask for a payment method**, even when they offer trial credit. Also, this app combines **websockets**, **SQLite/pandas**, **~90 days of raw 1s data**, and **LightGBM training** — **free tiers are usually too small**, or **sleep / cold-start** until the first HTTP request hits.
-
-Pick one strategy:
-
-### A) Recommended $0 recurring cost: **run on your PC/Mac + expose with Cloudflare Tunnel**
-
-You already have the dashboard and daemons locally.
-
-1. On your machine keep the stack running (Daemon or Docker), e.g. `./scripts/run_daemon.sh` plus hourly retrain `./scripts/run_auto_retrain_daemon.sh`, or **`docker compose up`**.
-2. Add a **public HTTPS URL without opening router ports**, using **[Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-apps/)** (`cloudflared`). Free Cloudflare account, **no debit card needed** for the tunnel product.
-3. You get something like **`https://btc-predictor.your-domain.tld`** pointing at your local Flask port (`5003`, or `$PORT` in Docker).
-
-**Trade-off:** Depends on **your computer being on** (and LAN up). Fits “no monthly cloud bill” better than squeezing Docker + training onto a 512 MB hobby instance.
-
-### B) **Render “Free Web Service”** (often usable without upgrading to paid plans)
-
-[**Render Free**](https://render.com/docs/free) can run **Docker** services in theory, **but**:
-
-- Instances **spin down after idle**, so this is **not** a dependable 24/7 Binance websocket + hourly full retrain workload unless traffic keeps them warm constantly.
-- **RAM/CPU caps** usually mean **`build_dataset` + walk-forward LightGBM` will OOM or get killed**. To even try free, you would need smaller history / fewer candles and accept failures — not officially supported tuning in our defaults.
-
-Treat Render free as **“maybe a demo dashboard”**, not guaranteed production parity.
-
-### What does **not** work as a drop-in substitute
-
-| Approach | Why |
-|----------|-----|
-| **GitHub Actions only** | Builds or cron jobs OK; cannot host long-lived websocket + Flask 24/7 on one Actions runner forever. |
-
-**Bottom line:** If you refuse to attach a card **and** want the **full pipeline** reliably, **`home/office machine + Cloudflare Tunnel`** matches this repo best without monthly cloud VPS fees.

@@ -154,7 +154,8 @@ btc_predictor/
 
 ## Cloud deployment & GitHub
 
-For **Docker**, **hourly auto-retrain on the server**, **GitHub upload** (`./scripts/push_to_github.sh`), and hosts such as Railway / Render / Fly.io, follow **[DEPLOY.md](./DEPLOY.md)**.
+**Free 24/7 (no debit card):** run `./scripts/install_free_macos_24x7.sh` on your Mac — see **[DEPLOY.md](./DEPLOY.md)**.  
+For Docker / paid cloud / GitHub upload, see the same file.
 
 ---
 
