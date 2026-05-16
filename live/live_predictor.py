@@ -69,7 +69,6 @@ class LivePredictor:
         self._predicted_ids: dict[int, int] = {}
         self._stop = threading.Event()
         self._tick_thread: threading.Thread | None = None
-        self._reload_thread: threading.Thread | None = None
         # Cross-candle history: a list of dicts, each = a closed 5m candle's
         # intra-feature dump. Drives sequence/lag/regime features at predict time.
         self._closed_history: list[dict] = []
@@ -78,6 +77,7 @@ class LivePredictor:
         self.latest_price: float | None = None
         self.latest_price_ts: int = 0
         self._n_new_labels_since_retrain = 0
+        self._reload_thread: threading.Thread | None = None
 
     # ------------------------------------------------------------------
     # Bootstrap history (optional — call before start() if you have a
@@ -165,30 +165,28 @@ class LivePredictor:
                                               daemon=True,
                                               name="live-predictor")
         self._tick_thread.start()
-        reload_iv = int(getattr(config, "MODEL_RELOAD_INTERVAL_S", 0) or 0)
-        if reload_iv > 0:
-            if self._reload_thread is None or not self._reload_thread.is_alive():
-                self._reload_thread = threading.Thread(
-                    target=self._model_reload_loop,
-                    daemon=True,
-                    name="model-reload",
-                )
-                self._reload_thread.start()
+        if config.MODEL_RELOAD_INTERVAL_S > 0 and (
+            self._reload_thread is None or not self._reload_thread.is_alive()
+        ):
+            self._reload_thread = threading.Thread(
+                target=self._model_reload_loop,
+                daemon=True,
+                name="model-reload",
+            )
+            self._reload_thread.start()
 
     def stop(self):
         self._stop.set()
 
     def _model_reload_loop(self):
-        """Pick up `PredictorModel.reload()` after automated retrains write new files."""
+        """Pick up new LightGBM files after hourly cloud retrain without restart."""
         interval = max(30, int(config.MODEL_RELOAD_INTERVAL_S))
-        log.info("Model auto-reload enabled every %ds", interval)
         while not self._stop.is_set():
-            if self._stop.wait(timeout=interval):
-                break
             try:
                 self.model.reload()
-            except Exception:
-                log.exception("Periodic model reload failed")
+            except Exception as e:  # noqa: BLE001
+                log.warning("Model reload failed: %s", e)
+            self._stop.wait(interval)
 
     def _tick_loop(self):
         while not self._stop.is_set():

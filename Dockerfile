@@ -25,6 +25,6 @@ EXPOSE 5003
 ENV PORT=5003
 
 HEALTHCHECK --interval=45s --timeout=8s --start-period=120s --retries=3 \
-    CMD python -c "import os,socket;p=int(os.environ.get('PORT','5003'));s=socket.socket();s.settimeout(5);s.connect(('127.0.0.1',p));s.close()"
+    CMD python -c "import os,socket,urllib.request;p=int(os.environ.get('PORT','5003'));urllib.request.urlopen(f'http://127.0.0.1:{p}/api/status',timeout=5)"
 
 ENTRYPOINT ["/app/docker/entrypoint.sh"]

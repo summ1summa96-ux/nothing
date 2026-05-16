@@ -1,5 +1,4 @@
-# Render Blueprint — Docker web service (always-on requires paid instance on Render).
-# Dashboard: https://<service>.onrender.com  → map public HTTP port to container PORT.
+# Render Blueprint — Docker web service (always-on needs a paid instance on Render).
 services:
   - type: web
     name: btc-predictor
@@ -11,3 +10,5 @@ services:
         value: "1"
       - key: MODEL_RELOAD_INTERVAL_S
         value: "180"
+      - key: AUTO_RETRAIN_INTERVAL_S
+        value: "3600"

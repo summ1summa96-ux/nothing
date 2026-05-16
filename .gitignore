@@ -9,7 +9,7 @@ __pycache__/
 .env
 .env.*
 
-# Runtime data (large / regenerated)
+# Runtime data (large / regenerated on each host)
 storage/raw/*
 !storage/raw/.gitkeep
 storage/processed/*

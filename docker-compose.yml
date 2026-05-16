@@ -6,3 +6,9 @@ services:
     environment:
       PORT: "5003"
       MODEL_RELOAD_INTERVAL_S: "180"
+      AUTO_RETRAIN_INTERVAL_S: "3600"
+    volumes:
+      - btc-storage:/app/storage
+
+volumes:
+  btc-storage:

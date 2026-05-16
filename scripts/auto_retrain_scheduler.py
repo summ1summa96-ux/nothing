@@ -166,7 +166,7 @@ def main() -> None:
     ap.add_argument(
         "--interval",
         type=float,
-        default=float(config.AUTO_RETRAIN_INTERVAL_S),
+        default=float(config.AUTO_RETRAIN_INTERVAL_S),  # env AUTO_RETRAIN_INTERVAL_S
         help=f"Seconds between cycles (default: config.AUTO_RETRAIN_INTERVAL_S = {config.AUTO_RETRAIN_INTERVAL_S})",
     )
     ap.add_argument("--once", action="store_true", help="Run one cycle then exit")

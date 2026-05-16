@@ -1,7 +1,5 @@
 name: Deploy Fly.io
 
-# Runs only when you click **Actions → Deploy Fly.io → Run workflow**
-# Prerequisites (one-time): see DEPLOY.md § “Fly.io via GitHub Actions”.
 on:
   workflow_dispatch:
 

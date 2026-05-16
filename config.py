@@ -91,12 +91,9 @@ PREDICT_EVERY_CANDLE = True
 
 # ---- Dashboard ----------------------------------------------------------
 DASHBOARD_HOST = os.environ.get("DASHBOARD_HOST", "0.0.0.0")
-_port = os.environ.get("PORT") or os.environ.get("DASHBOARD_PORT")
-DASHBOARD_PORT = int(_port) if _port else 5003
-DASHBOARD_DEBUG = False
-
-# Reload LightGBM from disk periodically (0 = off). Set on cloud after hourly retrain.
-MODEL_RELOAD_INTERVAL_S = int(os.environ.get("MODEL_RELOAD_INTERVAL_S", "0"))
+# Railway / Render / Fly inject PORT; local default 5003
+DASHBOARD_PORT = int(os.environ.get("PORT", os.environ.get("DASHBOARD_PORT", "5003")))
+DASHBOARD_DEBUG = os.environ.get("DASHBOARD_DEBUG", "").lower() in ("1", "true", "yes")
 
 # ---- Live system --------------------------------------------------------
 ORDERBOOK_SNAPSHOT_INTERVAL_S = 1.0
@@ -116,8 +113,9 @@ MIN_PREDICTIONS_BEFORE_RETRAIN = 200
 RETRAIN_HISTORY_DAYS = 90           # ~3 months of 1s klines
 RETRAIN_MAX_CANDLES = 12000         # cap before feature engineering (RAM)
 RETRAIN_PATTERN_TOP_K = 100
-AUTO_RETRAIN_INTERVAL_S = int(os.environ.get("AUTO_RETRAIN_INTERVAL_S", "3600"))  # scheduler loop (seconds)
-RETRAIN_DOWNLOAD_WORKERS = 6        # parallel Binance archive downloads
+AUTO_RETRAIN_INTERVAL_S = int(os.environ.get("AUTO_RETRAIN_INTERVAL_S", "3600"))
+RETRAIN_DOWNLOAD_WORKERS = int(os.environ.get("RETRAIN_DOWNLOAD_WORKERS", "6"))
+MODEL_RELOAD_INTERVAL_S = int(os.environ.get("MODEL_RELOAD_INTERVAL_S", "180"))
 RETRAIN_SCHEDULER_POLL_S = 60
 RETRAIN_SESSION_GRACE_MINUTES = 45  # trigger window after session close (UTC)
 

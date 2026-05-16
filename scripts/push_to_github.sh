@@ -1,15 +1,5 @@
 #!/usr/bin/env bash
-# Non-interactive GitHub upload when credentials exist:
-#
-#   gh auth login          # preferred (once), then run this script
-#
-# or PAT (classic/fine-grained with repo scope):
-#
-#   export GITHUB_OWNER=your-github-username
-#   export GH_TOKEN=ghp_xxxxxxxx    # or fine-grained token
-#   export GITHUB_REPO=btc-predictor # optional; default btc-predictor
-#   ./scripts/push_to_github.sh
-#
+# Push this repo to GitHub (uses gh if logged in, else GH_TOKEN + GITHUB_OWNER).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
@@ -66,4 +56,4 @@ git remote add origin "$GIT_REMOTE_AUTH"
 git push -u origin "$BRANCH"
 
 git remote set-url origin "$GIT_REMOTE_PUBLIC"
-echo "Pushed. Remote reset to token-free URL: ${GIT_REMOTE_PUBLIC}"
+echo "Pushed. Remote: ${GIT_REMOTE_PUBLIC}"

@@ -1,5 +1,5 @@
-# Fly.io — replace app name, then: fly launch --copy-config (or fly apps create <name>)
-app = "btc-predictor-replace-me"
+# Fly.io — replace app name, then: fly launch --copy-config
+app = "btc-predictor-dharanidharan"
 primary_region = "iad"
 
 [build]
@@ -7,6 +7,7 @@ primary_region = "iad"
 
 [env]
   MODEL_RELOAD_INTERVAL_S = "180"
+  AUTO_RETRAIN_INTERVAL_S = "3600"
 
 [http_service]
   internal_port = 5003

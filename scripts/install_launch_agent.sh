@@ -34,11 +34,6 @@ cat > "$PLIST" <<EOF
   </array>
   <key>WorkingDirectory</key>
   <string>${ROOT}</string>
-  <key>EnvironmentVariables</key>
-  <dict>
-    <key>MODEL_RELOAD_INTERVAL_S</key>
-    <string>180</string>
-  </dict>
   <key>RunAtLoad</key>
   <true/>
   <key>KeepAlive</key>
