@@ -20,6 +20,8 @@ storage/orderbook/
 storage/predictions/
 storage/logs/
 *.db
+*.db-shm
+*.db-wal
 
 .idea/
 .vscode/
