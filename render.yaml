@@ -1,0 +1,13 @@
+# Render Blueprint — Docker web service (always-on requires paid instance on Render).
+# Dashboard: https://<service>.onrender.com  → map public HTTP port to container PORT.
+services:
+  - type: web
+    name: btc-predictor
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/status
+    envVars:
+      - key: PYTHONUNBUFFERED
+        value: "1"
+      - key: MODEL_RELOAD_INTERVAL_S
+        value: "180"

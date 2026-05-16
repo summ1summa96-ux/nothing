@@ -1,0 +1,743 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{{ symbol }} · 5m Direction Predictor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0a0d10;
+    --bg-panel: #11161b;
+    --bg-panel-2: #161c23;
+    --border: #1f2933;
+    --border-bright: #2d3a47;
+    --text: #d8dde3;
+    --text-dim: #6e7a87;
+    --text-bright: #ffffff;
+    --green: #00d68f;
+    --green-dim: #00805a;
+    --red: #ff4d6d;
+    --red-dim: #a02a3d;
+    --amber: #ffb454;
+    --blue: #4ea1ff;
+    --purple: #b079ff;
+    --grid: #131820;
+    --mono: 'JetBrains Mono', 'Menlo', monospace;
+    --display: 'Space Grotesk', 'Helvetica Neue', sans-serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 13px;
+    line-height: 1.4;
+    min-height: 100vh;
+    background-image:
+      radial-gradient(circle at 20% 10%, rgba(78,161,255,0.04) 0%, transparent 50%),
+      radial-gradient(circle at 80% 90%, rgba(176,121,255,0.03) 0%, transparent 50%);
+  }
+
+  /* -------- Header -------- */
+  header.app-header {
+    border-bottom: 1px solid var(--border);
+    background: linear-gradient(180deg, var(--bg-panel) 0%, var(--bg) 100%);
+    padding: 10px 18px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 16px;
+  }
+  .brand {
+    display: flex; align-items: baseline; gap: 14px;
+  }
+  .brand .ticker {
+    font-family: var(--display);
+    font-weight: 700;
+    font-size: 18px;
+    letter-spacing: 0.04em;
+    color: var(--text-bright);
+  }
+  .brand .ticker::before {
+    content: '◆';
+    color: var(--amber);
+    margin-right: 8px;
+    font-size: 14px;
+  }
+  .brand .subtitle {
+    color: var(--text-dim);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.15em;
+  }
+  .clock {
+    font-size: 12px;
+    color: var(--text-dim);
+  }
+  .clock .utc {
+    color: var(--text-bright);
+    margin-left: 6px;
+  }
+  .health-row {
+    display: flex; gap: 18px; align-items: center;
+  }
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 11px;
+    padding: 4px 10px;
+    border-radius: 2px;
+    background: var(--bg-panel-2);
+    border: 1px solid var(--border);
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+  }
+  .pill .dot {
+    width: 6px; height: 6px; border-radius: 50%;
+    background: var(--text-dim);
+  }
+  .pill.ok .dot { background: var(--green); box-shadow: 0 0 8px var(--green); }
+  .pill.bad .dot { background: var(--red); }
+  .pill.warn .dot { background: var(--amber); }
+
+  /* -------- Grid layout -------- */
+  main {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    grid-template-rows: auto auto auto;
+    grid-template-areas:
+      "price  current  perf"
+      "ob     pred-feed pred-feed"
+      "insight insight insight"
+      "fi     failures  failures";
+    gap: 12px;
+    padding: 12px;
+  }
+  @media (max-width: 1200px) {
+    main {
+      grid-template-columns: 1fr 1fr;
+      grid-template-areas:
+      "price current"
+      "perf  ob"
+      "pred-feed pred-feed"
+      "insight insight"
+      "fi failures";
+    }
+  }
+  @media (max-width: 760px) {
+    main { grid-template-columns: 1fr; grid-template-areas:
+      "price" "current" "perf" "ob" "pred-feed" "insight" "fi" "failures"; }
+  }
+
+  /* -------- Panels -------- */
+  .panel {
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .panel-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-panel-2);
+  }
+  .panel-header h3 {
+    font-family: var(--display);
+    font-weight: 500;
+    font-size: 11px;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--text-bright);
+  }
+  .panel-header .meta {
+    font-size: 10px;
+    color: var(--text-dim);
+    letter-spacing: 0.1em;
+  }
+  .panel-body {
+    padding: 14px;
+    overflow: auto;
+    flex: 1;
+  }
+
+  /* -------- Price panel -------- */
+  .area-price { grid-area: price; }
+  .price-big {
+    font-family: var(--display);
+    font-weight: 700;
+    font-size: 40px;
+    letter-spacing: -0.02em;
+    color: var(--text-bright);
+    line-height: 1;
+  }
+  .price-big.up   { color: var(--green); }
+  .price-big.down { color: var(--red); }
+  .price-meta {
+    margin-top: 10px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    font-size: 11px;
+  }
+  .price-meta .k { color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.1em; font-size: 10px; }
+  .price-meta .v { color: var(--text-bright); }
+
+  /* -------- Current-candle panel -------- */
+  .area-current { grid-area: current; }
+  .candle-time {
+    font-size: 11px; color: var(--text-dim); margin-bottom: 4px;
+    letter-spacing: 0.12em; text-transform: uppercase;
+  }
+  .candle-progress-wrap {
+    background: var(--bg-panel-2);
+    border: 1px solid var(--border);
+    height: 14px;
+    position: relative;
+    margin: 12px 0;
+    overflow: hidden;
+  }
+  .candle-progress-bar {
+    position: absolute; top: 0; left: 0; bottom: 0;
+    background: linear-gradient(90deg, var(--green-dim), var(--green));
+    transition: width 0.5s linear;
+  }
+  .candle-90-marker {
+    position: absolute; top: 0; bottom: 0; width: 2px;
+    left: 30%;   /* 90/300 = 30% */
+    background: var(--amber);
+    box-shadow: 0 0 6px var(--amber);
+  }
+  .prediction-card {
+    border: 1px solid var(--border-bright);
+    background: var(--bg-panel-2);
+    padding: 12px;
+    margin-top: 8px;
+  }
+  .prediction-card.up   { border-color: var(--green-dim); }
+  .prediction-card.down { border-color: var(--red-dim); }
+  .prediction-card.none { opacity: 0.55; }
+  .pred-row {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 6px;
+  }
+  .pred-direction {
+    font-family: var(--display);
+    font-size: 24px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+  }
+  .pred-direction.up   { color: var(--green); }
+  .pred-direction.down { color: var(--red); }
+  .pred-prob-bar {
+    height: 6px; background: var(--bg); margin-top: 8px;
+    position: relative;
+  }
+  .pred-prob-bar::before {
+    content: ''; position: absolute; left: 50%; top: -2px; bottom: -2px;
+    width: 1px; background: var(--text-dim);
+  }
+  .pred-prob-fill {
+    height: 100%;
+    background: var(--green);
+    width: 50%;
+    transition: width 0.6s ease;
+  }
+  .pred-prob-fill.down { background: var(--red); }
+
+  /* -------- Performance panel -------- */
+  .area-perf { grid-area: perf; }
+  .perf-grid {
+    display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px;
+  }
+  .stat {
+    background: var(--bg-panel-2);
+    border: 1px solid var(--border);
+    padding: 14px 12px;
+    text-align: center;
+  }
+  .stat .label {
+    font-size: 10px; color: var(--text-dim);
+    text-transform: uppercase; letter-spacing: 0.15em;
+  }
+  .stat .value {
+    font-family: var(--display);
+    font-weight: 700;
+    font-size: 28px;
+    color: var(--text-bright);
+    line-height: 1;
+    margin: 8px 0 4px;
+  }
+  .stat .sub {
+    font-size: 11px; color: var(--text-dim);
+  }
+  .stat.beat .value   { color: var(--green); }
+  .stat.miss .value   { color: var(--red); }
+  .perf-note {
+    margin-top: 14px;
+    padding: 10px 12px;
+    background: var(--bg);
+    border-left: 2px solid var(--amber);
+    font-size: 11px;
+    color: var(--text-dim);
+    line-height: 1.55;
+  }
+  .perf-note b { color: var(--text); }
+
+  /* -------- Orderbook panel -------- */
+  .area-ob { grid-area: ob; }
+  .ob-row {
+    display: flex; justify-content: space-between; padding: 5px 0;
+    border-bottom: 1px dashed var(--border);
+    font-size: 12px;
+  }
+  .ob-row .k { color: var(--text-dim); }
+  .ob-row .v { color: var(--text-bright); }
+  .ob-row .v.up { color: var(--green); }
+  .ob-row .v.down { color: var(--red); }
+  .ob-imbalance {
+    margin-top: 12px;
+    background: var(--bg-panel-2);
+    height: 18px;
+    position: relative;
+    border: 1px solid var(--border);
+  }
+  .ob-imbalance-center {
+    position: absolute; top: 0; bottom: 0; left: 50%; width: 1px;
+    background: var(--text-dim);
+  }
+  .ob-imbalance-bar {
+    position: absolute; top: 0; bottom: 0; left: 50%;
+    background: var(--green);
+    width: 0%;
+    transition: width 0.4s ease, background 0.4s ease;
+  }
+  .ob-imbalance-bar.neg {
+    background: var(--red);
+    /* will be positioned with right alignment by JS */
+  }
+
+  /* -------- Predictions feed -------- */
+  .area-pred-feed { grid-area: pred-feed; }
+  table.feed {
+    width: 100%; border-collapse: collapse; font-size: 12px;
+  }
+  table.feed th {
+    text-align: left;
+    color: var(--text-dim);
+    font-weight: 400;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-panel-2);
+    position: sticky; top: 0;
+  }
+  table.feed td {
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--grid);
+  }
+  table.feed tr:hover td {
+    background: rgba(78, 161, 255, 0.04);
+  }
+  td.dir.up   { color: var(--green); font-weight: 700; }
+  td.dir.down { color: var(--red);   font-weight: 700; }
+  td.result.ok   { color: var(--green); }
+  td.result.bad  { color: var(--red); }
+  td.result.pending { color: var(--text-dim); font-style: italic; }
+  td.mono { font-family: var(--mono); }
+
+  /* -------- Feature importance -------- */
+  .area-fi { grid-area: fi; }
+  .fi-list {
+    display: flex; flex-direction: column; gap: 4px;
+  }
+  .fi-row {
+    display: grid; grid-template-columns: 1fr 60px; gap: 8px;
+    align-items: center; font-size: 11px;
+  }
+  .fi-row .name { color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fi-bar-wrap {
+    background: var(--bg-panel-2);
+    border: 1px solid var(--border);
+    height: 10px;
+    position: relative;
+    grid-column: 1 / -1;
+    margin-bottom: 4px;
+  }
+  .fi-bar {
+    background: linear-gradient(90deg, var(--blue), var(--purple));
+    height: 100%;
+  }
+  .fi-val { color: var(--text-dim); text-align: right; font-size: 10px; }
+
+  /* -------- Failures -------- */
+  .area-failures { grid-area: failures; }
+  .failure-card {
+    border: 1px solid var(--border);
+    background: var(--bg-panel-2);
+    padding: 10px 12px;
+    margin-bottom: 8px;
+    border-left: 3px solid var(--red);
+  }
+  .failure-header {
+    display: flex; justify-content: space-between;
+    color: var(--text-dim);
+    font-size: 11px;
+    margin-bottom: 6px;
+  }
+  .failure-header .time { letter-spacing: 0.1em; }
+  .failure-diffs {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px;
+    font-size: 11px;
+  }
+  .failure-diffs .feat { color: var(--text-dim); }
+  .failure-diffs .delta {
+    text-align: right; font-family: var(--mono);
+  }
+  .delta.pos { color: var(--green); }
+  .delta.neg { color: var(--red); }
+  .delta.zero { color: var(--text-dim); }
+
+  /* -------- Latest candle insight -------- */
+  .area-insight { grid-area: insight; }
+  .insight-wrap {
+    display: grid;
+    grid-template-columns: 220px 1fr;
+    gap: 16px;
+  }
+  @media (max-width: 900px) {
+    .insight-wrap { grid-template-columns: 1fr; }
+  }
+  .insight-box {
+    background: var(--bg-panel-2);
+    border: 1px solid var(--border);
+    padding: 10px 12px;
+    font-size: 11px;
+  }
+  .insight-box h4 {
+    font-family: var(--display);
+    font-size: 10px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--amber);
+    margin-bottom: 8px;
+  }
+  .insight-stat { display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px dashed var(--border); }
+  .insight-stat .k { color: var(--text-dim); }
+  .insight-stat .v { color: var(--text-bright); font-weight: 500; }
+  .insight-headline {
+    font-size: 12px;
+    color: var(--text);
+    line-height: 1.45;
+    margin-bottom: 10px;
+    padding: 8px 10px;
+    background: var(--bg);
+    border-left: 2px solid var(--blue);
+  }
+  table.delta-feed {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 11px;
+  }
+  table.delta-feed th {
+    text-align: left;
+    color: var(--text-dim);
+    font-weight: 400;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-panel-2);
+  }
+  table.delta-feed td {
+    padding: 5px 8px;
+    border-bottom: 1px solid var(--grid);
+  }
+  table.delta-feed td.feat {
+    color: var(--text);
+    max-width: 280px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .failure-headline {
+    font-size: 12px;
+    color: var(--text-bright);
+    line-height: 1.4;
+    margin-bottom: 8px;
+    padding: 6px 0;
+    border-bottom: 1px dashed var(--border-bright);
+  }
+
+  .stream-banner {
+    display: none;
+    padding: 9px 18px;
+    text-align: center;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-bright);
+    background: rgba(255, 77, 109, 0.12);
+    border-bottom: 1px solid var(--red-dim);
+  }
+  .stream-banner.warn { display: block; }
+  .stream-banner .detail { color: var(--text-dim); font-size: 11px; margin-top: 4px; }
+
+  /* -------- Toast / footer -------- */
+  footer.fineprint {
+    padding: 14px 18px;
+    color: var(--text-dim);
+    font-size: 11px;
+    text-align: center;
+    border-top: 1px solid var(--border);
+    margin-top: 16px;
+    letter-spacing: 0.05em;
+  }
+  footer.fineprint b { color: var(--amber); }
+
+  /* scrollbars */
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb { background: var(--border-bright); border-radius: 4px; }
+</style>
+</head>
+<body>
+
+<div id="stream-banner" class="stream-banner" role="alert"></div>
+
+<header class="app-header">
+  <div class="brand">
+    <span class="ticker">{{ symbol }} · 5M PREDICTOR</span>
+    <span class="subtitle">90s ahead direction model</span>
+  </div>
+  <div class="clock">
+    <span id="utc-clock">— —:—:—</span>
+    <span class="utc">UTC</span>
+  </div>
+  <div class="health-row">
+    <span class="pill" id="pill-ws">
+      <span class="dot"></span><span id="pill-ws-text">WS …</span>
+    </span>
+    <span class="pill" id="pill-model">
+      <span class="dot"></span><span id="pill-model-text">MODEL …</span>
+    </span>
+    <span class="pill" id="pill-buffer">
+      <span class="dot"></span><span id="pill-buffer-text">BUFFER …</span>
+    </span>
+  </div>
+</header>
+
+<main>
+  <!-- PRICE -->
+  <section class="panel area-price">
+    <div class="panel-header">
+      <h3>Price</h3>
+      <span class="meta">live · 1s</span>
+    </div>
+    <div class="panel-body">
+      <div class="price-big" id="price-big">— — —</div>
+      <div id="price-source" style="font-size:10px;color:var(--text-dim);margin-top:6px;letter-spacing:0.06em;"></div>
+      <div class="price-meta">
+        <div><div class="k">Candle open</div><div class="v" id="m-open">—</div></div>
+        <div><div class="k">Δ from open</div><div class="v" id="m-delta">—</div></div>
+        <div><div class="k">Hi (live)</div><div class="v" id="m-hi">—</div></div>
+        <div><div class="k">Lo (live)</div><div class="v" id="m-lo">—</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- CURRENT CANDLE / PREDICTION -->
+  <section class="panel area-current">
+    <div class="panel-header">
+      <h3>Current 5m Candle</h3>
+      <span class="meta" id="current-candle-id">—</span>
+    </div>
+    <div class="panel-body">
+      <div class="candle-time">
+        <span id="candle-elapsed">0</span>s / 300s  ·  <span id="candle-remaining">5:00</span> remaining
+      </div>
+      <div class="candle-progress-wrap">
+        <div class="candle-progress-bar" id="candle-progress"></div>
+        <div class="candle-90-marker" title="Prediction fires here"></div>
+      </div>
+      <div class="prediction-card none" id="pred-card">
+        <div class="pred-row">
+          <span style="color:var(--text-dim); font-size:11px; letter-spacing:0.15em; text-transform:uppercase;">Prediction (T+90s)</span>
+          <span id="pred-conf" style="color:var(--text-dim); font-size:11px;">—</span>
+        </div>
+        <div class="pred-direction" id="pred-direction">WAITING</div>
+        <div class="pred-prob-bar">
+          <div class="pred-prob-fill" id="pred-prob-fill"></div>
+        </div>
+        <div style="margin-top:6px; font-size:10px; color:var(--text-dim);">
+          P(UP) = <span id="pred-prob">—</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- PERFORMANCE -->
+  <section class="panel area-perf">
+    <div class="panel-header">
+      <h3>Performance</h3>
+      <span class="meta">rolling windows</span>
+    </div>
+    <div class="panel-body">
+      <div class="perf-grid">
+        <div class="stat" id="stat-50">
+          <div class="label">Last 50</div>
+          <div class="value">—</div>
+          <div class="sub">— / —</div>
+        </div>
+        <div class="stat" id="stat-200">
+          <div class="label">Last 200</div>
+          <div class="value">—</div>
+          <div class="sub">— / —</div>
+        </div>
+        <div class="stat" id="stat-1000">
+          <div class="label">Last 1000</div>
+          <div class="value">—</div>
+          <div class="sub">— / —</div>
+        </div>
+      </div>
+      <div class="perf-note">
+        <b>Reality check:</b> Coin-flip baseline is <b>50%</b>. Real quant funds
+        on this exact problem hit ~<b>52–54%</b>. Anything above 60% live likely
+        means a bug or data leakage — investigate before trusting.
+      </div>
+    </div>
+  </section>
+
+  <!-- ORDERBOOK -->
+  <section class="panel area-ob">
+    <div class="panel-header">
+      <h3>Orderbook</h3>
+      <span class="meta" id="ob-meta">depth20@100ms · waiting…</span>
+    </div>
+    <div class="panel-body">
+      <div class="ob-row"><span class="k">Bid</span><span class="v up" id="ob-bid">—</span></div>
+      <div class="ob-row"><span class="k">Ask</span><span class="v down" id="ob-ask">—</span></div>
+      <div class="ob-row"><span class="k">Spread</span><span class="v" id="ob-spread">—</span></div>
+      <div class="ob-row"><span class="k">Bid Vol (top5)</span><span class="v up" id="ob-bid5">—</span></div>
+      <div class="ob-row"><span class="k">Ask Vol (top5)</span><span class="v down" id="ob-ask5">—</span></div>
+      <div class="ob-row"><span class="k">Imbalance (top5)</span><span class="v" id="ob-imb5">—</span></div>
+
+      <div style="margin-top:14px; font-size:10px; color:var(--text-dim); letter-spacing:0.1em; text-transform:uppercase;">
+        Imbalance (top20)
+      </div>
+      <div class="ob-imbalance">
+        <div class="ob-imbalance-center"></div>
+        <div class="ob-imbalance-bar" id="ob-imb-bar"></div>
+      </div>
+      <div style="display:flex; justify-content:space-between; font-size:10px; color:var(--text-dim); margin-top:4px;">
+        <span>← bid-heavy</span><span id="ob-imb20-num">0.00</span><span>ask-heavy →</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- PREDICTION FEED -->
+  <section class="panel area-pred-feed">
+    <div class="panel-header">
+      <h3>Prediction Feed</h3>
+      <span class="meta" id="feed-count">—</span>
+    </div>
+    <div class="panel-body" style="padding:0; max-height: 360px;">
+      <table class="feed">
+        <thead>
+          <tr>
+            <th>Candle (UTC)</th>
+            <th>Pred</th>
+            <th>P(UP)</th>
+            <th>Conf</th>
+            <th>Open</th>
+            <th>Close</th>
+            <th>Δ</th>
+            <th>Actual</th>
+            <th>Result</th>
+          </tr>
+        </thead>
+        <tbody id="feed-body">
+          <tr><td colspan="9" style="text-align:center; color:var(--text-dim); padding:30px;">No predictions yet — start the live runner.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- LATEST CANDLE: NEW SIGNALS VS PREVIOUS CLOSE -->
+  <section class="panel area-insight">
+    <div class="panel-header">
+      <h3>Latest close · new signals</h3>
+      <span class="meta" id="insight-meta">pattern memory + feature deltas</span>
+    </div>
+    <div class="panel-body" style="max-height: 320px;">
+      <div class="insight-wrap">
+        <div class="insight-box">
+          <h4>Pattern memory</h4>
+          <div class="insight-stat"><span class="k">Candles stored</span><span class="v" id="pm-total">—</span></div>
+          <div class="insight-stat"><span class="k">Hour buckets</span><span class="v" id="pm-buckets">—</span></div>
+          <div class="insight-stat"><span class="k">Buckets ready (≥30)</span><span class="v" id="pm-ready">—</span></div>
+          <div class="insight-stat"><span class="k">Z-score features</span><span class="v" id="pm-fstats">—</span></div>
+        </div>
+        <div>
+          <div class="insight-headline" id="insight-headline">Waiting for closed candles…</div>
+          <div style="max-height:220px; overflow:auto;">
+            <table class="delta-feed">
+              <thead>
+                <tr><th>Feature</th><th>Prev</th><th>Now</th><th>Δ</th></tr>
+              </thead>
+              <tbody id="insight-delta-body">
+                <tr><td colspan="4" style="color:var(--text-dim); padding:12px;">—</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- FEATURE IMPORTANCE -->
+  <section class="panel area-fi">
+    <div class="panel-header">
+      <h3>Top Features</h3>
+      <span class="meta">by gain</span>
+    </div>
+    <div class="panel-body">
+      <div class="fi-list" id="fi-list">
+        <div style="color:var(--text-dim);">Train the model to populate this panel.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- FAILURES -->
+  <section class="panel area-failures">
+    <div class="panel-header">
+      <h3>Wrong trades · diagnosis</h3>
+      <span class="meta">vs average of recent correct trades</span>
+    </div>
+    <div class="panel-body" style="max-height: 360px;">
+      <div id="failures-list">
+        <div style="color:var(--text-dim);">No wrong predictions logged yet.</div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="fineprint">
+  Educational tool. Not financial advice. Past patterns don't predict future returns.
+  <b>Don't trade real money based on this output.</b>
+</footer>
+
+<script src="/static/dashboard.js"></script>
+</body>
+</html>

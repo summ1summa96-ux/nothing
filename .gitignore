@@ -1,0 +1,27 @@
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.env
+.env.*
+
+# Runtime data (large / regenerated)
+storage/raw/*
+!storage/raw/.gitkeep
+storage/processed/*
+!storage/processed/.gitkeep
+storage/models/*
+!storage/models/.gitkeep
+storage/orderbook/
+storage/predictions/
+storage/logs/
+*.db
+
+.idea/
+.vscode/
+.DS_Store
+.cursor/

@@ -1,0 +1,16 @@
+.venv
+venv
+.git
+.github
+__pycache__
+*.pyc
+.env
+.cursor
+.idea
+storage/raw
+storage/processed
+storage/models
+storage/logs
+storage/orderbook
+storage/predictions
+*.db

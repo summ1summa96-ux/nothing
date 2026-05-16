@@ -1,0 +1,81 @@
+# Deploy to GitHub + run 24/7 in the cloud
+
+This repo includes a **Docker** image that runs:
+
+1. **`run.py`** — Binance websocket, live predictor, Flask dashboard (binds `0.0.0.0`, port from **`PORT`**).
+2. **`python -m scripts.auto_retrain_scheduler`** in the background — **every hour** (see `config.AUTO_RETRAIN_INTERVAL_S`): clears raw klines → downloads ~**90 days** of 1s data → `build_dataset` → `train` → `train_on_patterns`.
+
+The container sets **`MODEL_RELOAD_INTERVAL_S=180`** so the live process reloads the LightGBM file from disk every **3 minutes** after a new train finishes (without restarting the container).
+
+---
+
+## 1) Push the code to GitHub
+
+From the project root (with [GitHub CLI](https://cli.github.com/) installed and logged in: `gh auth login`):
+
+```bash
+git init
+git add .
+git commit -m "Add Docker cloud deployment and hourly auto-retrain"
+git branch -M main
+gh repo create YOUR-USERNAME/btc-predictor --private --source=. --remote=origin --push
+```
+
+Replace `YOUR-USERNAME/btc-predictor` with your repo path. Without `gh`, create an empty repo on GitHub and:
+
+```bash
+git remote add origin https://github.com/YOUR-USERNAME/btc-predictor.git
+git push -u origin main
+```
+
+**Note:** Large folders (`storage/raw`, processed parquet, trained models, SQLite DB) are **gitignored**. The cloud instance downloads data and trains on its own disk.
+
+---
+
+## 2) Pick a host (always-on)
+
+| Platform | Notes |
+|----------|--------|
+| **[Railway](https://railway.app/)** | Connect GitHub repo → deploy Dockerfile. Set **enough disk/RAM** (training + ~90 days of CSV is heavy). |
+| **[Render](https://render.com/)** | Use `render.yaml` Blueprint or manual Docker Web Service. Free tier **spins down** → not real 24/7; use a **paid** instance for always-on. |
+| **[Fly.io](https://fly.io/)** | Edit `fly.toml` (`app = "your-name"`), ensure VM has **≥2 GB RAM**, then `fly deploy`. |
+
+### Required behaviour on the platform
+
+- **Long-running container** (not serverless “scale to zero” if you want true 24/7 streams).
+- **Outbound HTTPS/WSS** to Binance (`stream.binance.com`, `api.binance.com`, `data.binance.vision`).
+- **Enough disk** for raw CSVs (~90 days × ~tens–hundreds MB/day depending on symbol; BTC 1s is large).
+- **Enough RAM** for pandas + LightGBM (prefer **≥2 GB** for training).
+
+### Environment variables (optional overrides)
+
+| Variable | Default | Meaning |
+|----------|---------|---------|
+| `PORT` | `5003` | HTTP port (Railway/Render usually inject this automatically). |
+| `AUTO_RETRAIN_INTERVAL_S` | `3600` | Full retrain loop interval (seconds). Set in `config` via this env var (see `config.py`). |
+| `MODEL_RELOAD_INTERVAL_S` | `180` in Docker | How often live predictor calls `PredictorModel.reload()`. |
+
+To change retrain cadence without editing code, set **`AUTO_RETRAIN_INTERVAL_S`** on the platform (also mirrored in the Docker image `ENV`).
+
+---
+
+## 3) Smoke-test locally
+
+```bash
+docker compose up --build
+# Dashboard: http://localhost:5003
+```
+
+---
+
+## 4) Operational caveats
+
+- **First deploy**: Until the **first hourly cycle** completes training, there may be **no model file** yet — predictions show as untrained until then.
+- **Retrain duration**: If one cycle exceeds **one hour**, the lock file prevents overlapping runs; the next cycle starts after the previous finishes + sleep.
+- **GitHub Actions hourly train**: Possible but **not recommended** here — runners have limits, cold cache, and no persistent Binance websocket for the live app. Prefer **one Docker service** running both processes.
+
+---
+
+## 5) HTTPS dashboard URL
+
+Use your provider’s generated URL or attach a custom domain. WebSockets to Binance originate **from your container**, so the dashboard can be behind HTTPS without affecting Binance connectivity.

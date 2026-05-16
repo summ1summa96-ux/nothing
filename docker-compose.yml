@@ -1,0 +1,8 @@
+services:
+  btc-predictor:
+    build: .
+    ports:
+      - "5003:5003"
+    environment:
+      PORT: "5003"
+      MODEL_RELOAD_INTERVAL_S: "180"
