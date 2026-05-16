@@ -1,4 +1,8 @@
-# Fly.io — EU region (Binance blocks US). Fast retrain ~2 min after first download.
+# Fly.io — Amsterdam (Binance blocks US regions).
+# Hosted parity with localhost: full walk-forward train + train_on_patterns,
+# same MODEL_NAME / feature_cols / backtest_report.json as local `scripts.train`.
+#
+# Retrain cadence: daily full pipeline (90-day hourly would exceed RAM/time).
 app = "btc-predictor-dharanidharan"
 primary_region = "ams"
 
@@ -7,18 +11,17 @@ primary_region = "ams"
 
 [env]
   PORT = "5003"
-  MODEL_RELOAD_INTERVAL_S = "30"
-  AUTO_RETRAIN_INTERVAL_S = "3600"
-  AUTO_RETRAIN_INITIAL_DELAY_S = "0"
+  MODEL_RELOAD_INTERVAL_S = "180"
+  AUTO_RETRAIN_INTERVAL_S = "86400"
+  AUTO_RETRAIN_INITIAL_DELAY_S = "600"
   RETRAIN_DOWNLOAD_WORKERS = "6"
-  RETRAIN_HISTORY_DAYS = "2"
-  RETRAIN_MAX_CANDLES = "1500"
-  BOOTSTRAP_TRAIN_DAYS = "2"
-  RETRAIN_FORCE_DOWNLOAD = "0"
-  RETRAIN_SKIP_PATTERN = "1"
-  FAST_RETRAIN = "1"
-  FAST_RETRAIN_N_SPLITS = "2"
-  FAST_RETRAIN_NUM_BOOST_ROUND = "400"
+  # Match local defaults (config.py): ~3 months, capped rows before features
+  RETRAIN_HISTORY_DAYS = "90"
+  RETRAIN_MAX_CANDLES = "12000"
+  BOOTSTRAP_TRAIN_DAYS = "90"
+  RETRAIN_FORCE_DOWNLOAD = "1"
+  RETRAIN_SKIP_PATTERN = "0"
+  FAST_RETRAIN = "0"
 
 [http_service]
   internal_port = 5003
@@ -29,13 +32,13 @@ primary_region = "ams"
   processes = ["app"]
 
   [[http_service.checks]]
-    grace_period = "90s"
-    interval = "20s"
+    grace_period = "120s"
+    interval = "30s"
     method = "GET"
     path = "/api/status"
-    timeout = "8s"
+    timeout = "12s"
 
 [[vm]]
-  memory = "2048mb"
+  memory = "4096mb"
   cpu_kind = "shared"
   cpus = 2
