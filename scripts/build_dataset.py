@@ -32,8 +32,11 @@ def main():
     logging.basicConfig(level=logging.INFO,
                         format="%(asctime)s [%(levelname)s] %(message)s")
 
+    max_files = None
+    if config.FAST_RETRAIN:
+        max_files = max(2, int(config.RETRAIN_HISTORY_DAYS))
     logging.info("Aggregating 1s → 5m candles…")
-    raw = aggregate_all()
+    raw = aggregate_all(max_files=max_files)
     logging.info("Aggregated shape: %s", raw.shape)
 
     if args.max_candles and args.max_candles > 0:

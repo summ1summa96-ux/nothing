@@ -474,10 +474,13 @@ def aggregate_file(csv_path: Path) -> pd.DataFrame:
     return merged
 
 
-def aggregate_all(progress: bool = True) -> pd.DataFrame:
+def aggregate_all(progress: bool = True, max_files: int | None = None) -> pd.DataFrame:
     csvs = list_local_csvs()
     if not csvs:
         raise RuntimeError("No CSVs in storage/raw/. Run download_history first.")
+    if max_files is not None and max_files > 0:
+        csvs = csvs[-int(max_files):]
+        log.info("Aggregating last %d of %d daily CSV(s)", len(csvs), len(list_local_csvs()))
 
     frames = []
     it = tqdm(csvs, desc="Aggregating 1s→5m") if progress else csvs
