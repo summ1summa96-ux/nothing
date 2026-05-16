@@ -87,3 +87,34 @@ docker compose up --build
 ## 5) HTTPS dashboard URL
 
 Use your provider’s generated URL or attach a custom domain. WebSockets to Binance originate **from your container**, so the dashboard can be behind HTTPS without affecting Binance connectivity.
+
+---
+
+## 6) Fly.io — deploy from GitHub (after one-time setup)
+
+Deploying needs **your** Fly.io account token — nobody else can create that for you. After setup once, deploy anytime: **GitHub → Actions → “Deploy Fly.io” → Run workflow**.
+
+### One-time setup
+
+1. Sign up: [fly.io sign up](https://fly.io/app/sign-up).
+2. Install CLI: [Install flyctl](https://fly.io/docs/hands-on/install-flyctl/).
+3. Log in and create an app name **globally unique** on Fly:
+   ```bash
+   fly auth login
+   fly apps create YOUR-UNIQUE-APP-NAME
+   ```
+4. Set that same name at the top of **`fly.toml`**: `app = "YOUR-UNIQUE-APP-NAME"`.
+5. Create a token: [Fly user tokens](https://fly.io/user/personal_access_tokens) (deploy-capable).
+6. In GitHub (**repo → Settings → Secrets and variables → Actions**), add **`FLY_API_TOKEN`** with that token.  
+   Or locally (replace repo slug if yours differs):
+   ```bash
+   gh secret set FLY_API_TOKEN --repo DHARANIDHARAN-P/btc-predictor
+   ```
+   (Paste the token when prompted.)
+7. Commit and push the **`fly.toml`** change to **`main`**.
+
+### Deploy anytime
+
+**Actions → Deploy Fly.io → Run workflow.** See `.github/workflows/deploy-fly.yml`.
+
+Typical URL: `https://YOUR-UNIQUE-APP-NAME.fly.dev`.

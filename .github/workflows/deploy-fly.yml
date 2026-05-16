@@ -1,0 +1,19 @@
+name: Deploy Fly.io
+
+# Runs only when you click **Actions → Deploy Fly.io → Run workflow**
+# Prerequisites (one-time): see DEPLOY.md § “Fly.io via GitHub Actions”.
+on:
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+
+      - name: Deploy app
+        run: flyctl deploy --remote-only
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
