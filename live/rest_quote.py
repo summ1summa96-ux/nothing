@@ -9,7 +9,7 @@ import urllib.request
 log = logging.getLogger(__name__)
 
 
-def fetch_spot_price(symbol: str = "BTCUSDT", timeout_s: float = 4.0) -> float | None:
+def fetch_spot_price(symbol: str = "BTCUSDT", timeout_s: float = 2.0) -> float | None:
     """Last traded price from public Binance Spot API."""
     url = f"https://api.binance.com/api/v3/ticker/price?symbol={symbol}"
     req = urllib.request.Request(

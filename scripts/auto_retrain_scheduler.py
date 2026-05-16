@@ -195,6 +195,12 @@ def main() -> None:
         action="store_true",
         help=f"Remove entire contents of {config.RAW_DIR} before download (default only deletes *-1s-* csv/zip)",
     )
+    ap.add_argument(
+        "--initial-delay",
+        type=float,
+        default=float(config.AUTO_RETRAIN_INITIAL_DELAY_S),
+        help="Seconds to wait before the first cycle (default: config.AUTO_RETRAIN_INITIAL_DELAY_S)",
+    )
     args = ap.parse_args()
 
     logging.basicConfig(
@@ -236,6 +242,11 @@ def main() -> None:
     if args.once:
         cycle()
         return
+
+    initial_delay = max(0.0, float(args.initial_delay))
+    if initial_delay > 0:
+        LOG.info("Waiting %.0fs before first retrain (dashboard stays responsive) …", initial_delay)
+        time.sleep(initial_delay)
 
     interval = max(60.0, float(args.interval))
     LOG.info(

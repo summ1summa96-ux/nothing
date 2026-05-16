@@ -1,13 +1,16 @@
-# Fly.io — replace app name, then: fly launch --copy-config
+# Fly.io — EU region: Binance blocks US datacenters (HTTP 451 from iad).
 app = "btc-predictor-dharanidharan"
-primary_region = "iad"
+primary_region = "ams"
 
 [build]
   dockerfile = "Dockerfile"
 
 [env]
+  PORT = "5003"
   MODEL_RELOAD_INTERVAL_S = "180"
   AUTO_RETRAIN_INTERVAL_S = "3600"
+  AUTO_RETRAIN_INITIAL_DELAY_S = "600"
+  RETRAIN_DOWNLOAD_WORKERS = "3"
 
 [http_service]
   internal_port = 5003
@@ -16,6 +19,13 @@ primary_region = "iad"
   auto_start_machines = true
   min_machines_running = 1
   processes = ["app"]
+
+  [[http_service.checks]]
+    grace_period = "90s"
+    interval = "20s"
+    method = "GET"
+    path = "/api/status"
+    timeout = "8s"
 
 [[vm]]
   memory = "2048mb"
