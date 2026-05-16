@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 import time
 from contextlib import contextmanager
@@ -10,6 +11,7 @@ from typing import Any, Iterable
 
 import config
 
+log = logging.getLogger(__name__)
 
 SCHEMA_PATH = Path(__file__).parent / "schema.sql"
 
@@ -18,8 +20,43 @@ def now_ms() -> int:
     return int(time.time() * 1000)
 
 
+def _configure_connection(conn: sqlite3.Connection) -> None:
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA synchronous=NORMAL")
+    conn.execute("PRAGMA busy_timeout=30000")
+
+
+def ensure_db_healthy() -> None:
+    """Recreate DB if corrupted (common on ephemeral cloud disks under heavy I/O)."""
+    db_path = config.DB_PATH
+    if not db_path.exists():
+        return
+    try:
+        conn = sqlite3.connect(str(db_path), timeout=5.0)
+        _configure_connection(conn)
+        row = conn.execute("PRAGMA integrity_check").fetchone()
+        conn.close()
+        if row and str(row[0]).lower() == "ok":
+            return
+    except sqlite3.DatabaseError:
+        pass
+
+    ts = int(time.time())
+    backup = db_path.with_suffix(f".corrupt-{ts}.db")
+    log.warning("SQLite corrupt — moving %s → %s and recreating schema", db_path, backup)
+    try:
+        db_path.rename(backup)
+    except OSError:
+        db_path.unlink(missing_ok=True)
+    for suffix in ("-wal", "-shm"):
+        p = Path(str(db_path) + suffix)
+        p.unlink(missing_ok=True)
+
+
 def init_db() -> None:
     """Create tables if they don't exist."""
+    config.DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    ensure_db_healthy()
     with connect() as conn:
         with open(SCHEMA_PATH, "r") as f:
             conn.executescript(f.read())
@@ -30,6 +67,7 @@ def init_db() -> None:
 def connect():
     conn = sqlite3.connect(str(config.DB_PATH), timeout=30.0)
     conn.row_factory = sqlite3.Row
+    _configure_connection(conn)
     try:
         yield conn
     finally:

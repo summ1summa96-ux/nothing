@@ -110,8 +110,8 @@ RETRAIN_EVERY_N_PREDICTIONS = 1   # every candle
 MIN_PREDICTIONS_BEFORE_RETRAIN = 200
 
 # Full scratch retrain (scripts.auto_retrain_scheduler — hourly daemon)
-RETRAIN_HISTORY_DAYS = 90           # ~3 months of 1s klines
-RETRAIN_MAX_CANDLES = 12000         # cap before feature engineering (RAM)
+RETRAIN_HISTORY_DAYS = int(os.environ.get("RETRAIN_HISTORY_DAYS", "90"))
+RETRAIN_MAX_CANDLES = int(os.environ.get("RETRAIN_MAX_CANDLES", "12000"))
 RETRAIN_PATTERN_TOP_K = 100
 AUTO_RETRAIN_INTERVAL_S = int(os.environ.get("AUTO_RETRAIN_INTERVAL_S", "3600"))
 AUTO_RETRAIN_INITIAL_DELAY_S = int(os.environ.get("AUTO_RETRAIN_INITIAL_DELAY_S", "0"))

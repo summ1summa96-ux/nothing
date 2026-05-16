@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import logging
 import math
+import sqlite3
 import time
 from pathlib import Path
 
@@ -162,11 +163,22 @@ def create_app(state) -> Flask:
 
     @app.route("/api/performance")
     def api_performance():
-        return jsonify(db.performance_summary())
+        try:
+            return jsonify(db.performance_summary())
+        except sqlite3.DatabaseError as e:
+            log.warning("performance_summary failed: %s", e)
+            empty = {"last_50": {"total": 0, "correct": 0, "accuracy": 0},
+                     "last_200": {"total": 0, "correct": 0, "accuracy": 0},
+                     "last_1000": {"total": 0, "correct": 0, "accuracy": 0}}
+            return jsonify(empty)
 
     @app.route("/api/predictions")
     def api_predictions():
-        rows = db.recent_predictions(50)
+        try:
+            rows = db.recent_predictions(50)
+        except sqlite3.DatabaseError as e:
+            log.warning("recent_predictions failed: %s", e)
+            rows = []
         # Trim features_json out of the list view to keep payload small
         for r in rows:
             r.pop("features_json", None)
