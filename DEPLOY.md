@@ -11,22 +11,30 @@ The container sets **`MODEL_RELOAD_INTERVAL_S=180`** so the live process reloads
 
 ## 1) Push the code to GitHub
 
-From the project root (with [GitHub CLI](https://cli.github.com/) installed and logged in: `gh auth login`):
+After this repo already has commits on `main`, upload in one step:
 
 ```bash
-git init
-git add .
-git commit -m "Add Docker cloud deployment and hourly auto-retrain"
-git branch -M main
+./scripts/push_to_github.sh
+```
+
+That script uses **`gh`** if you ran `gh auth login`, otherwise **`GITHUB_OWNER`** + **`GH_TOKEN`** (PAT with `repo` scope).
+
+Manual equivalent ([GitHub CLI](https://cli.github.com/)):
+
+```bash
 gh repo create YOUR-USERNAME/btc-predictor --private --source=. --remote=origin --push
 ```
 
-Replace `YOUR-USERNAME/btc-predictor` with your repo path. Without `gh`, create an empty repo on GitHub and:
+Without `gh`, create an empty repo on GitHub and:
 
 ```bash
 git remote add origin https://github.com/YOUR-USERNAME/btc-predictor.git
 git push -u origin main
 ```
+
+### CI after push
+
+Every push to `main` runs **`.github/workflows/ci.yml`** — builds the Docker image on GitHub Actions so breaks are caught automatically.
 
 **Note:** Large folders (`storage/raw`, processed parquet, trained models, SQLite DB) are **gitignored**. The cloud instance downloads data and trains on its own disk.
 
