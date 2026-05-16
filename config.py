@@ -116,7 +116,16 @@ RETRAIN_PATTERN_TOP_K = 100
 AUTO_RETRAIN_INTERVAL_S = int(os.environ.get("AUTO_RETRAIN_INTERVAL_S", "3600"))
 AUTO_RETRAIN_INITIAL_DELAY_S = int(os.environ.get("AUTO_RETRAIN_INITIAL_DELAY_S", "0"))
 RETRAIN_DOWNLOAD_WORKERS = int(os.environ.get("RETRAIN_DOWNLOAD_WORKERS", "6"))
+RETRAIN_FORCE_DOWNLOAD = os.environ.get("RETRAIN_FORCE_DOWNLOAD", "1").lower() in ("1", "true", "yes")
+RETRAIN_SKIP_PATTERN = os.environ.get("RETRAIN_SKIP_PATTERN", "").lower() in ("1", "true", "yes")
 MODEL_RELOAD_INTERVAL_S = int(os.environ.get("MODEL_RELOAD_INTERVAL_S", "180"))
+
+# Fast retrain (~2 min on a decent CPU): few days, small candle cap, light CV
+FAST_RETRAIN = os.environ.get("FAST_RETRAIN", "").lower() in ("1", "true", "yes")
+FAST_RETRAIN_N_SPLITS = int(os.environ.get("FAST_RETRAIN_N_SPLITS", "2"))
+FAST_RETRAIN_TEST_DAYS = int(os.environ.get("FAST_RETRAIN_TEST_DAYS", "1"))
+FAST_RETRAIN_NUM_BOOST_ROUND = int(os.environ.get("FAST_RETRAIN_NUM_BOOST_ROUND", "400"))
+FAST_RETRAIN_EARLY_STOPPING = int(os.environ.get("FAST_RETRAIN_EARLY_STOPPING", "40"))
 RETRAIN_SCHEDULER_POLL_S = 60
 RETRAIN_SESSION_GRACE_MINUTES = 45  # trigger window after session close (UTC)
 

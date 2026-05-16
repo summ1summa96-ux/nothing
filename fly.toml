@@ -1,4 +1,4 @@
-# Fly.io — EU region: Binance blocks US datacenters (HTTP 451 from iad).
+# Fly.io — EU region (Binance blocks US). Fast retrain ~2 min after first download.
 app = "btc-predictor-dharanidharan"
 primary_region = "ams"
 
@@ -7,13 +7,18 @@ primary_region = "ams"
 
 [env]
   PORT = "5003"
-  MODEL_RELOAD_INTERVAL_S = "60"
+  MODEL_RELOAD_INTERVAL_S = "30"
   AUTO_RETRAIN_INTERVAL_S = "3600"
-  AUTO_RETRAIN_INITIAL_DELAY_S = "300"
-  RETRAIN_DOWNLOAD_WORKERS = "3"
-  RETRAIN_HISTORY_DAYS = "21"
-  RETRAIN_MAX_CANDLES = "6000"
-  BOOTSTRAP_TRAIN_DAYS = "21"
+  AUTO_RETRAIN_INITIAL_DELAY_S = "0"
+  RETRAIN_DOWNLOAD_WORKERS = "6"
+  RETRAIN_HISTORY_DAYS = "3"
+  RETRAIN_MAX_CANDLES = "2000"
+  BOOTSTRAP_TRAIN_DAYS = "3"
+  RETRAIN_FORCE_DOWNLOAD = "0"
+  RETRAIN_SKIP_PATTERN = "1"
+  FAST_RETRAIN = "1"
+  FAST_RETRAIN_N_SPLITS = "2"
+  FAST_RETRAIN_NUM_BOOST_ROUND = "400"
 
 [http_service]
   internal_port = 5003

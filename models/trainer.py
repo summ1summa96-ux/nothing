@@ -63,23 +63,38 @@ def train_with_walkforward(
     X = df[feature_cols]
     y = df[config.TARGET].astype(int)
 
-    splits = _time_splits(df, config.N_SPLITS, config.TEST_SIZE_DAYS)
+    if config.FAST_RETRAIN:
+        n_splits = config.FAST_RETRAIN_N_SPLITS
+        test_days = config.FAST_RETRAIN_TEST_DAYS
+        log.info("FAST_RETRAIN: %d splits, %d-day test windows", n_splits, test_days)
+    else:
+        n_splits = config.N_SPLITS
+        test_days = config.TEST_SIZE_DAYS
+    splits = _time_splits(df, n_splits, test_days)
     log.info("Walk-forward splits: %d", len(splits))
 
     fold_reports = []
     oof_pred = np.full(len(df), np.nan)
 
+    boost_rounds = (
+        config.FAST_RETRAIN_NUM_BOOST_ROUND if config.FAST_RETRAIN
+        else config.LGBM_NUM_BOOST_ROUND
+    )
+    early_stop = (
+        config.FAST_RETRAIN_EARLY_STOPPING if config.FAST_RETRAIN
+        else config.LGBM_EARLY_STOPPING
+    )
     for i, (tr_idx, te_idx) in enumerate(splits):
         dtr = lgb.Dataset(X.iloc[tr_idx], label=y.iloc[tr_idx])
         dte = lgb.Dataset(X.iloc[te_idx], label=y.iloc[te_idx])
         model = lgb.train(
             config.LGBM_PARAMS,
             dtr,
-            num_boost_round=config.LGBM_NUM_BOOST_ROUND,
+            num_boost_round=boost_rounds,
             valid_sets=[dtr, dte],
             valid_names=["train", "valid"],
             callbacks=[
-                lgb.early_stopping(config.LGBM_EARLY_STOPPING, verbose=False),
+                lgb.early_stopping(early_stop, verbose=False),
                 lgb.log_evaluation(period=0),
             ],
         )
@@ -109,8 +124,9 @@ def train_with_walkforward(
     # ----- Final model on ALL data --------------------------------------
     log.info("Fitting final model on all rows ...")
     # Use median best_iter (or default) for final fit
-    final_rounds = int(np.median([r["best_iter"] for r in fold_reports])) if fold_reports else config.LGBM_NUM_BOOST_ROUND
-    final_rounds = max(final_rounds, 200)
+    default_rounds = boost_rounds if config.FAST_RETRAIN else config.LGBM_NUM_BOOST_ROUND
+    final_rounds = int(np.median([r["best_iter"] for r in fold_reports])) if fold_reports else default_rounds
+    final_rounds = max(final_rounds, 100 if config.FAST_RETRAIN else 200)
     dall = lgb.Dataset(X, label=y)
     final_model = lgb.train(
         config.LGBM_PARAMS, dall,

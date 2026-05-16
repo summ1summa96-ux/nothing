@@ -112,6 +112,7 @@ def run_pipeline_once(
     pattern_top_k: int,
     skip_pattern: bool,
     allow_download_failures: bool,
+    force_download: bool,
 ) -> bool:
     LOG.info("=== Auto-retrain cycle start ===")
 
@@ -119,8 +120,11 @@ def run_pipeline_once(
     removed = clear_raw_klines()
     LOG.info("Removed %d raw file(s)", removed)
 
-    LOG.info("Downloading %d days from Binance archive (force refresh) …", days)
-    res = download_range(days, max_workers=workers, force=True)
+    LOG.info(
+        "Downloading %d days from Binance archive (force=%s) …",
+        days, force_download,
+    )
+    res = download_range(days, max_workers=workers, force=force_download)
     LOG.info(
         "Download: ok=%d cached=%d failed=%d",
         len(res["ok"]),
@@ -184,7 +188,10 @@ def main() -> None:
         help="Passed to build_dataset --max-candles",
     )
     ap.add_argument("--pattern-top-k", type=int, default=config.RETRAIN_PATTERN_TOP_K)
-    ap.add_argument("--skip-pattern", action="store_true", help="Skip train_on_patterns step")
+    ap.add_argument("--skip-pattern", action="store_true",
+                    help="Skip train_on_patterns (default: config.RETRAIN_SKIP_PATTERN)")
+    ap.add_argument("--no-force-download", action="store_true",
+                    help="Reuse cached daily ZIPs when present (faster hourly runs)")
     ap.add_argument(
         "--allow-download-failures",
         action="store_true",
@@ -202,6 +209,8 @@ def main() -> None:
         help="Seconds to wait before the first cycle (default: config.AUTO_RETRAIN_INITIAL_DELAY_S)",
     )
     args = ap.parse_args()
+    skip_pattern = args.skip_pattern or config.RETRAIN_SKIP_PATTERN
+    force_download = config.RETRAIN_FORCE_DOWNLOAD and not args.no_force_download
 
     logging.basicConfig(
         level=logging.INFO,
@@ -229,8 +238,9 @@ def main() -> None:
                 workers=args.workers,
                 max_candles=args.max_candles,
                 pattern_top_k=args.pattern_top_k,
-                skip_pattern=args.skip_pattern,
+                skip_pattern=skip_pattern,
                 allow_download_failures=args.allow_download_failures,
+                force_download=force_download,
             )
         except subprocess.CalledProcessError as e:
             LOG.exception("Pipeline failed (exit %s)", e.returncode)
