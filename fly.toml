@@ -13,7 +13,7 @@ primary_region = "ams"
   PORT = "5003"
   MODEL_RELOAD_INTERVAL_S = "180"
   AUTO_RETRAIN_INTERVAL_S = "86400"
-  AUTO_RETRAIN_INITIAL_DELAY_S = "600"
+  AUTO_RETRAIN_INITIAL_DELAY_S = "0"
   RETRAIN_DOWNLOAD_WORKERS = "6"
   # Match local defaults (config.py): ~3 months, capped rows before features
   RETRAIN_HISTORY_DAYS = "90"
