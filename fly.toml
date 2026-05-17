@@ -1,8 +1,6 @@
 # Fly.io — Amsterdam (Binance blocks US regions).
-# Hosted parity with localhost: full walk-forward train + train_on_patterns,
-# same MODEL_NAME / feature_cols / backtest_report.json as local `scripts.train`.
-#
-# Retrain cadence: daily full pipeline (90-day hourly would exceed RAM/time).
+# Same fast scratch train as local: scripts/train_now.sh (~1–2 min).
+# Full 90-day walk-forward: scripts/train_full_parity.sh (hours; not used here).
 app = "btc-predictor-dharanidharan"
 primary_region = "ams"
 
@@ -12,16 +10,15 @@ primary_region = "ams"
 [env]
   PORT = "5003"
   MODEL_RELOAD_INTERVAL_S = "180"
-  AUTO_RETRAIN_INTERVAL_S = "86400"
+  AUTO_RETRAIN_INTERVAL_S = "3600"
   AUTO_RETRAIN_INITIAL_DELAY_S = "0"
   RETRAIN_DOWNLOAD_WORKERS = "6"
-  # Match local defaults (config.py): ~3 months, capped rows before features
-  RETRAIN_HISTORY_DAYS = "90"
-  RETRAIN_MAX_CANDLES = "12000"
-  BOOTSTRAP_TRAIN_DAYS = "90"
-  RETRAIN_FORCE_DOWNLOAD = "1"
-  RETRAIN_SKIP_PATTERN = "0"
-  FAST_RETRAIN = "0"
+  RETRAIN_HISTORY_DAYS = "2"
+  RETRAIN_MAX_CANDLES = "1500"
+  BOOTSTRAP_TRAIN_DAYS = "2"
+  RETRAIN_FORCE_DOWNLOAD = "0"
+  RETRAIN_SKIP_PATTERN = "1"
+  FAST_RETRAIN = "1"
 
 [http_service]
   internal_port = 5003
@@ -39,6 +36,6 @@ primary_region = "ams"
     timeout = "12s"
 
 [[vm]]
-  memory = "4096mb"
+  memory = "2048mb"
   cpu_kind = "shared"
   cpus = 2
