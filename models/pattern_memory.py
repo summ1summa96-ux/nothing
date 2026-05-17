@@ -155,7 +155,7 @@ class PatternMemory:
                 self._inserts_since_stats = 0
                 self._rebuild_stats()
 
-        log.info(
+        log.debug(
             "PATTERN MEM  hour_of_week=%d  bucket_size=%d  outcome=%s  "
             "pred_was=%s  conf=%.3f",
             hour_of_week,

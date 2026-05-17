@@ -358,6 +358,9 @@ class LivePredictor:
         pid = self._predicted_ids.get(candle_open_ms)
         row_pred = self._get_prediction(candle_open_ms)
         if row_pred is None:
+            # Avoid re-entering finalize every tick when prediction row is missing.
+            self._predicted.pop(candle_open_ms, None)
+            self._predicted_ids.pop(candle_open_ms, None)
             return
         correct = int(row_pred["pred_dir"] == actual_dir)
         db.finalize_prediction(candle_open_ms, close_price, actual_dir, correct)
@@ -406,6 +409,11 @@ class LivePredictor:
                 and self._n_new_labels_since_retrain >= config.MIN_PREDICTIONS_BEFORE_RETRAIN):
             self._n_new_labels_since_retrain = 0
             threading.Thread(target=self._maybe_retrain, daemon=True).start()
+
+        # Finalized once — stop tick loop from re-running DB + pattern memory every second.
+        self._predicted.pop(candle_open_ms, None)
+        self._predicted_ids.pop(candle_open_ms, None)
+        self._buffers.pop(candle_open_ms, None)
 
     def _get_prediction(self, candle_open_ms: int) -> dict | None:
         with db.connect() as conn:
