@@ -1,0 +1,48 @@
+# LIVE auto-trader 24/7 — polls hosted predictor, trades Polymarket 5m markets.
+# Deploy: ./scripts/deploy_trader_live_fly.sh
+app = "btc-ai-trader-dharan"
+primary_region = "ams"
+
+[build]
+  dockerfile = "Dockerfile"
+  ignorefile = ".dockerignore"
+
+[env]
+  PREDICTOR_URL = "https://btc-predictor-dharanidharan.fly.dev"
+  MIN_CONFIDENCE = "0.90"
+  MAX_EDGE_PRICE = "0.76"
+  TRADE_SIZE_USDC = "1.00"
+  STOP_LOSS_PRICE = "0.55"
+  STOP_LOSS_ENABLED = "1"
+  STOP_LOSS_POLL = "0.25"
+  STOP_LOSS_USE_UI_MID = "1"
+  STOP_LOSS_USE_BID = "1"
+  QUICK_EXEC_RETRIES = "3"
+  QUICK_EXEC_RETRY_DELAY = "0.15"
+  POSITION_WATCH_LOG_SEC = "15"
+  TRADE_MONITOR_MAX_AGE_SEC = "1800"
+  POLL_INTERVAL = "1.0"
+  SIGNAL_SEC_MIN = "90"
+  SIGNAL_SEC_MAX = "120"
+  PRICE_HUNT_UNTIL_SEC = "285"
+  ARMED_POLL_INTERVAL = "2.0"
+  REDEEM_EVERY_N = "2"
+  REDEEM_INTERVAL_SEC = "300"
+  REDEEM_ON_STARTUP = "1"
+  REDEEM_WHEN_LOW_BALANCE = "1"
+  POLYGON_RPC_URL = "https://polygon-bor-rpc.publicnode.com"
+  # Proxy wallet 0x5359… ($20): signer 0x36ff5… uses type 1 (set via Fly secret)
+  POLY_SIGNATURE_TYPE = "1"
+
+# Keep one machine always running (no HTTP service = background worker).
+[processes]
+  app = "python -u btc_ai_autotrader.py --live"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"
+
+[mounts]
+  source = "trader_state"
+  destination = "/app/data"
+  initial_size = "1gb"
