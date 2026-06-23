@@ -1,22 +1,41 @@
 // dashboard.js — polls Flask endpoints and renders state.
 
-const POLL_FAST = 1000;   // status, price, current candle
-const POLL_MED  = 2500;   // orderbook
-const POLL_SLOW = 5000;   // predictions feed, performance, failures
-const POLL_VERY_SLOW = 60000; // feature importance
+const POLL_FAST = 2000;   // status, price, orderbook (from status payload)
+const POLL_SLOW = 30000;  // predictions feed, performance
+const POLL_TRADER = 8000; // live bot snapshot
 
 // ---------- helpers -------------------------------------------------
 
 function $(id) { return document.getElementById(id); }
 
-async function fetchJSON(url) {
+const FETCH_TIMEOUT_MS = 20000;
+const FETCH_TIMEOUT_FAST_MS = 15000;
+let statusInFlight = false;
+let paperInFlight = false;
+
+async function fetchJSON(url, timeoutMs = FETCH_TIMEOUT_MS) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    const r = await fetch(url, { cache: 'no-store' });
+    const r = await fetch(url, { cache: 'no-store', signal: ctrl.signal });
     if (!r.ok) return null;
     return await r.json();
   } catch (e) {
     return null;
+  } finally {
+    clearTimeout(timer);
   }
+}
+
+function setApiBanner(msg, isError) {
+  const banner = $('stream-banner');
+  if (!banner) return;
+  if (!msg) {
+    banner.classList.remove('warn');
+    return;
+  }
+  banner.classList.add('warn');
+  banner.innerHTML = msg;
 }
 
 function fmtPrice(p) {
@@ -49,12 +68,230 @@ function fmtRelTime(ms) {
   if (diff < 3600) return `${Math.floor(diff/60)}m ago`;
   return `${Math.floor(diff/3600)}h ago`;
 }
+function fmtUsd(n, digits = 2) {
+  if (n == null || isNaN(n)) return '—';
+  const sign = n < 0 ? '-' : '';
+  return sign + '$' + Math.abs(n).toFixed(digits);
+}
+function fmtCents(c) {
+  if (c == null || isNaN(c)) return '—';
+  return Math.round(c) + '¢';
+}
+function fmtStopCents(price) {
+  if (price == null || isNaN(price)) return '55¢';
+  return Math.round(Number(price) * 100) + '¢';
+}
+function fmtPaperExitReason(reason, rules) {
+  const r = (reason || '').toLowerCase();
+  if (r === 'won' || r === 'resolved-win-redeem') return 'WON · settlement';
+  if (r === 'lost' || r === 'resolved-loss') return 'LOST · settlement';
+  if (r === 'expired' || r === 'expired-unsold-loss') return 'EXPIRED · no cash-out';
+  if (r === 'stop-loss' || r === 'stopped') return 'stop-loss';
+  if (r === 'time-exit') return 'time-exit';
+  if (r === 'sold-wallet-flat') return 'sold · wallet flat';
+  return reason || '—';
+}
+
+function tripExitClass(reason, pnlVal) {
+  const r = (reason || '').toLowerCase();
+  if (r === 'time-exit' || r === 'won' || r === 'resolved-win-redeem') return 'tag-ok';
+  if (r === 'stop-loss' || r === 'stopped' || r === 'expired' || r === 'lost') {
+    return pnlVal != null && pnlVal < 0 ? 'tag-bad' : 'tag-warn';
+  }
+  return '';
+}
+
+function normalizeHuntReason(h, rules) {
+  const lo = h.min_entry ?? rules.min_entry_price ?? 0.65;
+  const hi = h.max_entry ?? rules.max_buy_price ?? 0.75;
+  const a = h.min_ask;
+  if (a == null || isNaN(a)) return h.reason || 'no_ask_seen';
+  if (a < lo - 1e-9) return 'ask_below_floor';
+  if (a > hi + 1e-9) return 'ask_above_max';
+  return 'in_band_no_fill';
+}
+
+function fmtHuntNoFillLabel(h, rules) {
+  const conf = Math.round((h.confidence || 0) * 100);
+  const lo = Math.round((h.min_entry ?? rules.min_entry_price ?? 0.65) * 100);
+  const hi = Math.round((h.max_entry ?? rules.max_buy_price ?? 0.75) * 100);
+  const low = h.min_ask != null && !isNaN(h.min_ask) ? Math.round(h.min_ask * 100) : null;
+  const reason = normalizeHuntReason(h, rules);
+  let why = 'no buy';
+  if (reason === 'ask_below_floor') {
+    why = `ask never ≥ ${lo}¢ (need ${lo}–${hi}¢)`;
+  } else if (reason === 'ask_above_max') {
+    why = `ask never ≤ ${hi}¢ (need ${lo}–${hi}¢)`;
+  } else if (reason === 'in_band_no_fill') {
+    why = `saw ${lo}–${hi}¢ band but no fill`;
+  } else if (reason === 'no_ask_seen') {
+    why = 'no ask on book';
+  } else if (reason) {
+    why = reason.replace(/_/g, ' ');
+  }
+  const lowPart = low != null ? ` · lowest ${low}¢` : '';
+  return `NO FILL · ${conf}% conf · ${why}${lowPart}`;
+}
+
+function fillRoundTripsBody(body, trips, rules) {
+  if (!body) return;
+  if (!trips.length) {
+    body.innerHTML = '<tr><td colspan="6" style="color:var(--text-dim);">No round-trips yet</td></tr>';
+    return;
+  }
+  body.innerHTML = trips.map(t => {
+    const isNoFill = !!t.is_no_fill;
+    const pnlVal = t.pnl_usdc;
+    const cls = pnlVal > 0 ? 'poly-pnl-pos' : pnlVal < 0 ? 'poly-pnl-neg' : '';
+    const candleTs = t.candle_open_ms ? fmtMsShort(t.candle_open_ms) : '—';
+    const candleTitle = t.candle_open_ms ? fmtCandleUtc(t.candle_open_ms) : '—';
+    const exitLabel = isNoFill
+      ? fmtHuntNoFillLabel(t, rules)
+      : fmtPaperExitReason(t.exit_reason, rules);
+    const exitCls = isNoFill
+      ? 'tag-warn'
+      : tripExitClass(t.exit_reason, pnlVal);
+    const entryCell = isNoFill ? '—' : fmtCents((t.entry_price || 0) * 100);
+    const exitCell = isNoFill ? '—' : fmtCents((t.exit_price || 0) * 100);
+    const pnlCell = isNoFill ? '—' : (pnlVal != null ? (pnlVal >= 0 ? '+' : '') + fmtUsd(pnlVal) : '—');
+    return `<tr>
+      <td class="mono" title="${candleTitle}">${candleTs}</td>
+      <td>${t.side || '—'}</td>
+      <td class="mono">${entryCell}</td>
+      <td class="mono">${exitCell}</td>
+      <td class="${exitCls}">${exitLabel}</td>
+      <td class="mono ${cls}">${pnlCell}</td>
+    </tr>`;
+  }).join('');
+}
+
+function applyScalpPanelStats(d, prefix) {
+  const rules = d.rules || {};
+  const staleSec = d.stale_sec;
+  const staleWarn = staleSec != null && staleSec > 45 ? ` · stale ${staleSec}s` : '';
+  const up = $(`${prefix}-updated`);
+  if (up) {
+    up.textContent =
+      `Updated ${(d.updated_at || d.received_at || '—').replace('T', ' ').slice(0, 19)} UTC${staleWarn}`;
+  }
+  const c = d.candle || {};
+  const candleLabel = c.open_ms ? fmtMsShort(c.open_ms) : '—';
+  const cm = $(`${prefix}-candle-meta`);
+  if (cm) {
+    cm.textContent =
+      c.sec_into != null
+        ? `candle ${candleLabel} · sec ${c.sec_into}/300`
+        : `candle ${candleLabel}`;
+  }
+  const cap = d.paper_capital != null ? d.paper_capital : d.collateral_usdc;
+  const capEl = $(`${prefix}-capital`);
+  if (capEl) {
+    capEl.textContent = cap != null ? fmtUsd(cap) : '—';
+    capEl.className = 'v';
+  }
+  const startEl = $(`${prefix}-start`);
+  if (startEl) {
+    startEl.textContent = prefix === 'lt'
+      ? (d.locked_usdc ? `locked ${fmtUsd(d.locked_usdc)} in OPEN` : 'CLOB collateral')
+      : `start ${fmtUsd(d.starting_capital || 100)} · free after open legs`;
+  }
+  const pnl = prefix === 'lt' && d.recent_stats
+    ? d.recent_stats.recent_pnl_usdc
+    : d.total_pnl;
+  const pnlEl = $(`${prefix}-pnl`);
+  if (pnlEl) {
+    pnlEl.textContent = (pnl >= 0 ? '+' : '') + fmtUsd(pnl);
+    pnlEl.className = 'v' + (pnl > 0 ? ' pos' : pnl < 0 ? ' neg' : '');
+  }
+  const retEl = $(`${prefix}-return`);
+  if (retEl) {
+    retEl.textContent = prefix === 'lt'
+      ? (d.recent_stats
+        ? `last ${d.recent_stats.recent_legs || 0} legs (session)`
+        : 'sum of closed legs (bot state)')
+      : `return ${(d.return_pct ?? 0) >= 0 ? '+' : ''}${(d.return_pct ?? 0).toFixed(2)}%`;
+  }
+  const recEl = $(`${prefix}-record`);
+  if (recEl) {
+    if (prefix === 'lt' && d.recent_stats) {
+      recEl.textContent = `${d.recent_stats.recent_wins ?? 0}W / ${d.recent_stats.recent_losses ?? 0}L`;
+    } else {
+      recEl.textContent = `${d.wins ?? 0}W / ${d.losses ?? 0}L`;
+    }
+  }
+  const stake = rules.stake_usdc ?? 20;
+  const conf = rules.min_confidence != null ? `${(rules.min_confidence * 100).toFixed(0)}%` : '90%';
+  const band = rules.buy_band || '65–75¢';
+  const stop = fmtStopCents(rules.stop_loss_price);
+  const hunt = rules.price_hunt_until_sec ?? 285;
+  const legsEl = $(`${prefix}-legs`);
+  if (legsEl) legsEl.textContent = `${d.total_legs ?? 0} legs · $${stake} stake`;
+  const rb = $(`${prefix}-rules-band`);
+  if (rb) rb.textContent = `$${stake} · ${band}`;
+  const rd = $(`${prefix}-rules-detail`);
+  if (rd) rd.textContent = `${conf} conf · stop ${stop} · hunt to ${hunt}s`;
+  const op = d.open_position;
+  const le = d.live_edge || {};
+  const openEl = $(`${prefix}-open`);
+  if (openEl) {
+    openEl.textContent = op
+      ? `${op.side} @ ${fmtCents((op.entry_price || 0) * 100)}`
+      : 'flat';
+  }
+  const edgeEl = $(`${prefix}-edge`);
+  if (edgeEl) {
+    edgeEl.textContent = op && le.edge_cents != null
+      ? `now ${le.edge_cents}¢ · bid ${le.bid != null ? fmtCents(le.bid * 100) : '—'}`
+      : (d.reentry_ready ? `re-entry ${band} armed` : '—');
+  }
+  const ew = d.candle_5m_edge_live || d.candle_edge_live;
+  const er = $(`${prefix}-edge-range`);
+  const erm = $(`${prefix}-edge-range-meta`);
+  if (er && ew && ew.min && ew.max) {
+    const lo = ew.min.edge_cents ?? '—';
+    const hi = ew.max.edge_cents ?? '—';
+    const samples = ew.sample_count;
+    er.textContent = `${lo}¢ @ ${ew.min.sec_into ?? '?'}s → ${hi}¢ @ ${ew.max.sec_into ?? '?'}s`;
+    if (erm) {
+      const sampleNote = samples != null ? ` · ${samples} samples` : '';
+      erm.textContent =
+        `${ew.side || '?'} token · scanning sec ${ew.scan_from_sec ?? 0}–300${sampleNote}`;
+    }
+  } else if (er) {
+    er.textContent = '—';
+    if (erm) erm.textContent = 'starts when model arms · predicted side only';
+  }
+}
+function fmtPredResult(t) {
+  if (t.pred_correct === true) return { text: 'CORRECT', cls: 'tag-ok' };
+  if (t.pred_correct === false) return { text: 'WRONG', cls: 'tag-bad' };
+  return { text: '—', cls: 'dim' };
+}
+function fmtEdgeCell(cents, sec, atUtc, sampleCount) {
+  if (cents == null) return { text: '—', cls: 'dim', title: 'No edge scan for this leg (pre-tracking trade)' };
+  const partial = sampleCount != null && sampleCount < 8;
+  const same = false; // caller can pass hint
+  let title = `Edge ${cents}¢ at sec ${sec ?? '?'} (${atUtc || 'UTC'})`;
+  if (sampleCount != null) title += ` · ${sampleCount} samples`;
+  if (partial) title += ' · partial scan (more samples on new trades)';
+  return {
+    text: `${cents}¢@${sec ?? '?'}s`,
+    cls: partial ? 'partial-scan' : '',
+    title,
+  };
+}
+function shortTitle(t, max = 36) {
+  if (!t) return '—';
+  return t.length > max ? t.slice(0, max - 1) + '…' : t;
+}
 
 // ---------- UTC clock -----------------------------------------------
 function tickClock() {
+  const el = $('utc-clock');
+  if (!el) return;
   const d = new Date();
   const pad = n => String(n).padStart(2, '0');
-  $('utc-clock').textContent = `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`;
+  el.textContent = `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`;
 }
 setInterval(tickClock, 1000); tickClock();
 
@@ -65,23 +302,47 @@ let candleHi = -Infinity, candleLo = Infinity;
 let lastCandleId = null;
 
 async function refreshStatus() {
+  if (statusInFlight) return;
+  statusInFlight = true;
   try {
-    const s = await fetchJSON('/api/status');
-    if (!s) return;
+    const s = await fetchJSON('/api/status', FETCH_TIMEOUT_FAST_MS);
+    if (!s) {
+      setApiBanner(
+        '<strong>Dashboard waking up</strong> — retrying. If this persists after 2 min, redeploy or check Fly logs.',
+        true
+      );
+      return;
+    }
+    if (s.booting || s.boot_status === 'starting') {
+      setApiBanner(
+        '<strong>Predictor booting</strong> — page loaded; live price/predictions appear in ~1–2 min.',
+        true
+      );
+    } else {
+      setApiBanner('', false);
+    }
 
     const banner = $('stream-banner');
     if (banner) {
-      if (!s.ws_healthy) {
-        banner.classList.add('warn');
-        const age = s.ws_last_msg_age_s != null
-          ? `${s.ws_last_msg_age_s}s since last websocket frame`
-          : 'websocket unhealthy';
-        banner.innerHTML =
-          `<strong>Market stream paused</strong> (${age}). ` +
-          `Price uses Binance REST while WS is down; <strong>predictions need a live stream</strong> — restart <code>run.py</code> or the daemon if this persists.`;
-      } else {
+      const wsSt = s.ws_status || (s.ws_healthy ? 'live' : 'down');
+      if (wsSt === 'live') {
         banner.classList.remove('warn');
         banner.innerHTML = '';
+      } else if (wsSt === 'booting' || wsSt === 'starting' || wsSt === 'reconnecting') {
+        banner.classList.remove('warn');
+        banner.innerHTML = '';
+      } else if (wsSt === 'stale') {
+        banner.classList.add('warn');
+        const age = s.ws_last_msg_age_s != null ? `${s.ws_last_msg_age_s}s` : 'brief gap';
+        banner.innerHTML =
+          `<strong>Stream catching up</strong> (${age} since last tick) — auto-reconnecting. Price may use REST briefly.`;
+      } else {
+        banner.classList.add('warn');
+        const age = s.ws_last_msg_age_s != null
+          ? `${s.ws_last_msg_age_s}s since last tick`
+          : 'no websocket data';
+        banner.innerHTML =
+          `<strong>Market stream down</strong> (${age}). Predictions paused until Binance WS reconnects.`;
       }
     }
 
@@ -89,7 +350,9 @@ async function refreshStatus() {
     const psEl = $('price-source');
     if (psEl) {
       if (s.latest_price_display_source === 'binance_rest') {
-        psEl.textContent = 'Price: Binance REST (websocket stale or silent)';
+        psEl.textContent = s.ws_status === 'live'
+          ? 'Price: Binance REST (fallback)'
+          : 'Price: Binance REST (WS connecting…)';
       } else if (s.latest_price_display_source === 'websocket_stale_cache') {
         psEl.textContent = 'Price: last websocket tick (stream disconnected)';
       } else if (s.ws_healthy) {
@@ -164,11 +427,41 @@ async function refreshStatus() {
     }
   }
 
-  // Pills
-  setPill('pill-ws', s.ws_healthy, s.ws_healthy ? 'WS LIVE' : (s.ws_connected ? 'WS STALE' : 'WS DOWN'));
-  setPill('pill-model', s.model_ready, s.model_ready ? 'MODEL OK' : 'MODEL UNTRAINED');
+  // Pills — red = fault; amber = boot/warming (normal); green = ready
+  const wsSt = s.ws_status || (s.ws_healthy ? 'live' : 'down');
+  let wsOk = s.ws_healthy ? true : null;
+  let wsLabel = 'WS LIVE';
+  if (s.ws_healthy) {
+    wsLabel = 'WS LIVE';
+  } else if (wsSt === 'booting' || wsSt === 'starting') {
+    wsLabel = 'WS BOOT';
+  } else if (wsSt === 'reconnecting' || s.ws_connected) {
+    wsLabel = wsSt === 'reconnecting' ? 'WS CONNECT' : 'WS STALE';
+  } else {
+    wsOk = false;
+    wsLabel = 'WS DOWN';
+  }
+  setPill('pill-ws', wsOk, wsLabel);
+
+  const booting = s.booting || s.boot_status === 'starting';
+  if (booting && !s.model_ready) {
+    setPill('pill-model', null, 'MODEL BOOT');
+  } else {
+    setPill('pill-model', s.model_ready, s.model_ready ? 'MODEL OK' : 'MODEL UNTRAINED');
+  }
+
   const buf = s.buffered_seconds || 0;
-  setPill('pill-buffer', buf >= 80, `BUFFER ${buf}/90`);
+  const sec = s.seconds_into_candle || 0;
+  let bufOk = buf >= 80 ? true : null;
+  let bufLabel = `BUFFER ${buf}/90`;
+  if (sec > 120 && buf >= 80 && !s.predicted_this_candle) {
+    bufOk = null;
+    bufLabel = 'BUFFER ok · no pred this candle';
+  } else if (sec > 95 && buf < 80) {
+    bufOk = booting ? null : false;
+    bufLabel = booting ? `BUFFER ${buf}/90 · warming` : `BUFFER ${buf}/90 · wait next candle`;
+  }
+  setPill('pill-buffer', bufOk, bufLabel);
 
   // Orderbook latest from status
   if (s.orderbook_latest) renderOrderbook(s.orderbook_latest);
@@ -191,6 +484,8 @@ async function refreshStatus() {
   }
   } catch (e) {
     console.error('refreshStatus', e);
+  } finally {
+    statusInFlight = false;
   }
 }
 
@@ -208,23 +503,31 @@ function setPill(id, ok, text) {
 async function refreshLatestPrediction(candleId) {
   if (!candleId) return;
   const p = await fetchJSON(`/api/prediction/${candleId}`);
-  if (!p || p.pred_dir === undefined) return;
+  if (!p || p.pred_proba == null) return;
+  const proba = Number(p.pred_proba);
+  const dirUp = proba >= 0.5;
+  const conf = Math.abs(proba - 0.5) * 2;
   const card = $('pred-card');
-  if (p.pred_dir === 1) {
+  const pd = $('pred-direction');
+  const pf = $('pred-prob-fill');
+  const pp = $('pred-prob');
+  const pc = $('pred-conf');
+  if (!card || !pd || !pf || !pp || !pc) return;
+  if (dirUp) {
     card.className = 'prediction-card up';
-    $('pred-direction').textContent = 'UP';
-    $('pred-direction').className = 'pred-direction up';
-    $('pred-prob-fill').className = 'pred-prob-fill';
-    $('pred-prob-fill').style.width = (p.pred_proba * 100).toFixed(1) + '%';
-  } else if (p.pred_dir === 0) {
+    pd.textContent = 'UP';
+    pd.className = 'pred-direction up';
+    pf.className = 'pred-prob-fill';
+    pf.style.width = (proba * 100).toFixed(1) + '%';
+  } else {
     card.className = 'prediction-card down';
-    $('pred-direction').textContent = 'DOWN';
-    $('pred-direction').className = 'pred-direction down';
-    $('pred-prob-fill').className = 'pred-prob-fill down';
-    $('pred-prob-fill').style.width = ((1 - p.pred_proba) * 100).toFixed(1) + '%';
+    pd.textContent = 'DOWN';
+    pd.className = 'pred-direction down';
+    pf.className = 'pred-prob-fill down';
+    pf.style.width = ((1 - proba) * 100).toFixed(1) + '%';
   }
-  $('pred-prob').textContent = (p.pred_proba || 0).toFixed(4);
-  $('pred-conf').textContent = `conf ${(p.confidence * 100).toFixed(1)}%`;
+  pp.textContent = proba.toFixed(4);
+  pc.textContent = `conf ${(conf * 100).toFixed(1)}%`;
 }
 
 // ---------- orderbook -----------------------------------------------
@@ -270,20 +573,45 @@ async function refreshOrderbookPanel() {
 
 // ---------- predictions feed ----------------------------------------
 
+/** Actual direction from canonical open/close (guards stale actual_dir in DB). */
+function actualDirFromPrices(r) {
+  if (r.open_price == null || r.close_price == null) return r.actual_dir;
+  if (r.close_price > r.open_price) return 1;
+  if (r.close_price < r.open_price) return 0;
+  return r.actual_dir;
+}
+
 async function refreshPredictionFeed() {
-  const rows = await fetchJSON('/api/predictions');
-  if (!rows) return;
-  $('feed-count').textContent = `${rows.length} shown`;
-  if (rows.length === 0) return;
   const tbody = $('feed-body');
+  const rows = await fetchJSON('/api/predictions');
+  if (!rows) {
+    if (tbody) {
+      tbody.innerHTML =
+        '<tr><td colspan="9" style="text-align:center;color:var(--amber);">API slow or unreachable — retrying…</td></tr>';
+    }
+    return;
+  }
+  const fc = $('feed-count');
+  if (fc) fc.textContent = `${rows.length} shown · CORRECT = pred matched actual close`;
+  if (rows.length === 0) {
+    if (tbody) {
+      tbody.innerHTML =
+        '<tr><td colspan="9" style="text-align:center;color:var(--text-dim);">No predictions in database yet.</td></tr>';
+    }
+    return;
+  }
+  if (!tbody) return;
   tbody.innerHTML = '';
   for (const r of rows) {
     const tr = document.createElement('tr');
     const delta = (r.close_price != null && r.open_price != null) ? (r.close_price - r.open_price) : null;
-    const result = r.correct == null ? 'pending' : (r.correct ? 'ok' : 'bad');
-    const resultLabel = r.correct == null ? 'pending' : (r.correct ? 'CORRECT' : 'WRONG');
+    const actualDir = actualDirFromPrices(r);
+    const predDir = r.pred_dir;
+    const judged = actualDir == null ? null : (predDir === actualDir ? 1 : 0);
+    const result = judged == null ? 'pending' : (judged ? 'ok' : 'bad');
+    const resultLabel = judged == null ? 'pending' : (judged ? 'CORRECT' : 'WRONG');
     tr.innerHTML = `
-      <td class="mono">${fmtMs(r.candle_open_ms)}</td>
+      <td class="mono">${fmtCandleUtc(r.candle_open_ms).replace(' UTC', '')}</td>
       <td class="dir ${r.pred_dir ? 'up' : 'down'}">${r.pred_dir ? 'UP' : 'DOWN'}</td>
       <td class="mono">${(r.pred_proba ?? 0).toFixed(4)}</td>
       <td class="mono">${((r.confidence ?? 0) * 100).toFixed(1)}%</td>
@@ -292,8 +620,8 @@ async function refreshPredictionFeed() {
       <td class="mono" style="color:${delta == null ? 'var(--text-dim)' : (delta >= 0 ? 'var(--green)' : 'var(--red)')}">
         ${delta == null ? '—' : (delta >= 0 ? '+' : '') + delta.toFixed(2)}
       </td>
-      <td class="dir ${r.actual_dir == null ? '' : (r.actual_dir ? 'up' : 'down')}">
-        ${r.actual_dir == null ? '—' : (r.actual_dir ? 'UP' : 'DOWN')}
+      <td class="dir ${actualDir == null ? '' : (actualDir ? 'up' : 'down')}">
+        ${actualDir == null ? '—' : (actualDir ? 'UP' : 'DOWN')}
       </td>
       <td class="result ${result}">${resultLabel}</td>
     `;
@@ -410,6 +738,180 @@ async function refreshCandleInsight() {
   }
 }
 
+// ---------- Polymarket portfolio ------------------------------------
+
+async function refreshPolymarketPortfolio() {
+  const p = await fetchJSON('/api/polymarket/portfolio');
+  const disabled = $('poly-disabled');
+  const content = $('poly-content');
+  if (!p || !p.enabled) {
+    if (disabled) {
+      disabled.style.display = 'block';
+      disabled.textContent = (p && p.message) || 'Portfolio unavailable.';
+    }
+    if (content) content.style.display = 'none';
+    return;
+  }
+  if (disabled) disabled.style.display = 'none';
+  if (content) content.style.display = 'block';
+
+  $('poly-updated').textContent = `Updated ${p.updated_at || '—'}`;
+  const link = $('poly-profile-link');
+  if (link && p.profile_url) link.href = p.profile_url;
+
+  const cash = p.cash && p.cash.clob_usdc;
+  const cashEl = $('poly-cash');
+  if (cashEl) {
+    cashEl.textContent = cash != null ? fmtUsd(cash) : '—';
+    cashEl.className = 'v';
+  }
+  $('poly-cash-sub').textContent =
+    cash != null ? 'live from ai trader' : 'deposit on polymarket.com';
+
+  $('poly-value').textContent =
+    p.portfolio_value_usdc != null ? fmtUsd(p.portfolio_value_usdc) : '—';
+  $('poly-open-count').textContent = String(p.open_positions_count ?? 0);
+  const opnl = p.open_cash_pnl_usdc;
+  const opnlEl = $('poly-open-pnl');
+  if (opnlEl) {
+    opnlEl.textContent = opnl != null ? `unrealized ${fmtUsd(opnl)}` : 'unrealized —';
+    opnlEl.style.color = opnl > 0 ? 'var(--green)' : opnl < 0 ? 'var(--red)' : '';
+  }
+
+  const net = p.activity_stats && p.activity_stats.net_flow_usdc;
+  const netEl = $('poly-net-flow');
+  if (netEl) {
+    netEl.textContent = net != null ? fmtUsd(net) : '—';
+    netEl.className = 'v' + (net > 0 ? ' pos' : net < 0 ? ' neg' : '');
+  }
+  const st = p.activity_stats || {};
+  $('poly-activity-sub').textContent =
+    `buys ${fmtUsd(st.buy_usdc)} · redeems ${fmtUsd(st.redeem_usdc)}`;
+
+  const botOpen = (p.trader_snapshot && p.trader_snapshot.open_bot_trades) || [];
+  $('poly-bot-open').textContent = String(botOpen.length);
+  $('poly-bot-sub').textContent =
+    botOpen.length
+      ? botOpen.map(t => `${t.side} @ ${fmtCents((t.price || 0) * 100)}`).join(', ')
+      : 'no open bot trades';
+
+  const posBody = $('poly-positions-body');
+  if (posBody) {
+    const positions = p.positions || [];
+    if (!positions.length) {
+      posBody.innerHTML =
+        '<tr><td colspan="6" style="color:var(--text-dim);">No open positions</td></tr>';
+    } else {
+      posBody.innerHTML = positions.map(row => {
+        const pnl = row.cash_pnl;
+        const pnlCls = pnl > 0 ? 'poly-pnl-pos' : pnl < 0 ? 'poly-pnl-neg' : '';
+        return `<tr>
+          <td title="${row.title}">${shortTitle(row.title, 28)}</td>
+          <td>${row.outcome || '—'}</td>
+          <td class="mono">${row.size ?? '—'}</td>
+          <td class="mono">${fmtCents((row.avg_price || 0) * 100)}</td>
+          <td class="mono">${fmtCents((row.cur_price || 0) * 100)}</td>
+          <td class="mono ${pnlCls}">${pnl != null ? fmtUsd(pnl) : '—'}</td>
+        </tr>`;
+      }).join('');
+    }
+  }
+
+  const actBody = $('poly-activity-body');
+  if (actBody) {
+    const groups = p.trade_pnl || [];
+    const pnlBySlug = {};
+    for (const g of groups) pnlBySlug[g.slug] = g.pnl_usdc;
+
+    const activity = p.activity || [];
+    if (!activity.length) {
+      actBody.innerHTML =
+        '<tr><td colspan="5" style="color:var(--text-dim);">No recent activity</td></tr>';
+    } else {
+      actBody.innerHTML = activity.slice(0, 25).map(a => {
+        let action = a.type || '—';
+        if (a.side) action = `${a.side} ${a.outcome || ''}`.trim();
+        const sideCls = a.side === 'BUY' ? 'poly-buy' : a.side === 'SELL' ? 'poly-sell' : '';
+        const pnl = pnlBySlug[a.slug];
+        const showPnl = a.type === 'REDEEM' && pnl != null;
+        const pnlCls = pnl > 0 ? 'poly-pnl-pos' : pnl < 0 ? 'poly-pnl-neg' : '';
+        const ts = a.ts_iso ? a.ts_iso.replace(' UTC', '').slice(11, 19) : '—';
+        return `<tr>
+          <td class="mono">${ts}</td>
+          <td class="${sideCls}">${action}</td>
+          <td title="${a.title}">${shortTitle(a.title, 22)}</td>
+          <td class="mono">${fmtUsd(a.usdc)}</td>
+          <td class="mono ${pnlCls}">${showPnl ? fmtUsd(pnl) : '—'}</td>
+        </tr>`;
+      }).join('');
+    }
+  }
+}
+
+// ---------- Paper scalp (Fly) -----------------------------------------
+
+let liveInFlight = false;
+
+async function refreshLiveTrader() {
+  if (liveInFlight) return;
+  liveInFlight = true;
+  try {
+    const d = await fetchJSON('/api/live-trader', FETCH_TIMEOUT_FAST_MS);
+    const disabled = $('lt-disabled');
+    const content = $('lt-content');
+    if (!d || !d.enabled) {
+      if (disabled) {
+        disabled.style.display = 'block';
+        disabled.textContent = (d && d.message) || 'Live bot not connected.';
+      }
+      if (content) content.style.display = 'none';
+      return;
+    }
+    if (content) content.style.display = 'block';
+    if (d.trading_halted) {
+      if (disabled) {
+        disabled.style.display = 'block';
+        disabled.textContent = `Trading paused — capital ${fmtUsd(d.capital_usdc)} below $1.00 minimum (stops still run).`;
+      }
+    } else if (disabled) {
+      disabled.style.display = 'none';
+    }
+    applyScalpPanelStats(d, 'lt');
+    fillRoundTripsBody(
+      $('lt-trips-body'),
+      (d.recent_trips || []).slice(0, 20),
+      d.rules || {}
+    );
+  } finally {
+    liveInFlight = false;
+  }
+}
+
+async function refreshPaperScalp() {
+  if (paperInFlight) return;
+  paperInFlight = true;
+  try {
+  const d = await fetchJSON('/api/paper-scalp', FETCH_TIMEOUT_FAST_MS);
+  const disabled = $('ps-disabled');
+  const content = $('ps-content');
+  if (!d || !d.enabled) {
+    if (disabled) {
+      disabled.style.display = 'block';
+      disabled.textContent = (d && d.message) || 'Paper bot not connected.';
+    }
+    if (content) content.style.display = 'none';
+    return;
+  }
+  if (disabled) disabled.style.display = 'none';
+  if (content) content.style.display = 'block';
+
+  applyScalpPanelStats(d, 'ps');
+  fillRoundTripsBody($('ps-trips-body'), d.recent_trips || [], d.rules || {});
+  } finally {
+    paperInFlight = false;
+  }
+}
+
 // ---------- failures ------------------------------------------------
 
 async function refreshFailures() {
@@ -451,10 +953,15 @@ async function refreshFailures() {
 
 // ---------- main loop -----------------------------------------------
 
-setInterval(refreshStatus, POLL_FAST); refreshStatus();
-setInterval(refreshOrderbookPanel, POLL_MED); refreshOrderbookPanel();
-setInterval(refreshPredictionFeed, POLL_SLOW); refreshPredictionFeed();
-setInterval(refreshPerformance, POLL_SLOW); refreshPerformance();
-setInterval(refreshFailures, POLL_SLOW); refreshFailures();
-setInterval(refreshCandleInsight, POLL_SLOW); refreshCandleInsight();
-setInterval(refreshFeatureImportance, POLL_VERY_SLOW); refreshFeatureImportance();
+function bootDashboard() {
+  refreshStatus();
+  refreshLiveTrader();
+  setTimeout(refreshPredictionFeed, 500);
+  setTimeout(refreshPerformance, 1500);
+}
+bootDashboard();
+
+setInterval(refreshStatus, POLL_FAST);
+setInterval(refreshPredictionFeed, POLL_SLOW);
+setInterval(refreshPerformance, POLL_SLOW);
+setInterval(refreshLiveTrader, POLL_TRADER);

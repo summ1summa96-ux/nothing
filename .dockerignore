@@ -7,12 +7,8 @@ __pycache__
 .env
 .cursor
 .idea
-storage/raw
-storage/processed
-storage/models
-storage/logs
-storage/orderbook
-storage/predictions
+# All runtime data lives on Fly volume / docker-compose mount — never bake into image
+storage/
 *.db
 *.db-shm
 *.db-wal

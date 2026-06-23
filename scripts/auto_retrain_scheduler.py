@@ -1,4 +1,4 @@
-"""Hourly full retrain: wipe raw klines → download fresh window → build_dataset → train → train_on_patterns.
+"""Scheduled full retrain (default hourly on Fly): wipe raw klines → download fresh window → build_dataset → train → train_on_patterns.
 
 Reads defaults from ``config`` (``RETRAIN_HISTORY_DAYS``, ``AUTO_RETRAIN_INTERVAL_S``, etc.).
 
@@ -17,12 +17,14 @@ Overlap protection: advisory lock file ``storage/logs/auto_retrain.lock`` (skip 
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import os
 import shutil
 import subprocess
 import sys
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import config
@@ -31,6 +33,47 @@ from data.downloader import download_range
 LOG = logging.getLogger(__name__)
 
 LOCK_PATH = config.STORAGE / "logs" / "auto_retrain.lock"
+SESSION_STATE_PATH = config.STORAGE / "logs" / "auto_retrain_session_state.json"
+
+
+def parse_utc_slots(raw: str) -> list[tuple[int, int]]:
+    """Parse ``07:00,13:00`` → sorted unique (hour, minute) in UTC."""
+    slots: list[tuple[int, int]] = []
+    for part in raw.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        if ":" not in part:
+            raise ValueError(f"Invalid UTC slot {part!r} (expected HH:MM)")
+        h_s, m_s = part.split(":", 1)
+        h, m = int(h_s), int(m_s)
+        if not (0 <= h <= 23 and 0 <= m <= 59):
+            raise ValueError(f"Invalid UTC slot {part!r}")
+        slots.append((h, m))
+    if not slots:
+        raise ValueError("RETRAIN_UTC_SLOTS is empty")
+    return sorted(set(slots))
+
+
+def _slot_label(hour: int, minute: int) -> str:
+    return f"{hour:02d}:{minute:02d}"
+
+
+def _load_session_state(path: Path = SESSION_STATE_PATH) -> dict[str, str]:
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text())
+        if isinstance(data, dict):
+            return {str(k): str(v) for k, v in data.items()}
+    except (OSError, json.JSONDecodeError) as e:
+        LOG.warning("Could not read session state %s: %s", path, e)
+    return {}
+
+
+def _save_session_state(state: dict[str, str], path: Path = SESSION_STATE_PATH) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(state, indent=2, sort_keys=True) + "\n")
 
 
 def clear_raw_klines() -> int:
@@ -208,6 +251,17 @@ def main() -> None:
         default=float(config.AUTO_RETRAIN_INITIAL_DELAY_S),
         help="Seconds to wait before the first cycle (default: config.AUTO_RETRAIN_INITIAL_DELAY_S)",
     )
+    ap.add_argument(
+        "--session-schedule",
+        action="store_true",
+        help="Run full retrain once per UTC day at each slot in RETRAIN_UTC_SLOTS (default Fly: 07,13,16,22)",
+    )
+    ap.add_argument(
+        "--utc-slots",
+        type=str,
+        default=config.RETRAIN_UTC_SLOTS,
+        help="Comma-separated HH:MM UTC triggers (default: config.RETRAIN_UTC_SLOTS)",
+    )
     args = ap.parse_args()
     skip_pattern = args.skip_pattern or config.RETRAIN_SKIP_PATTERN
     force_download = config.RETRAIN_FORCE_DOWNLOAD and not args.no_force_download
@@ -251,6 +305,42 @@ def main() -> None:
 
     if args.once:
         cycle()
+        return
+
+    use_session = args.session_schedule or config.AUTO_RETRAIN_MODE == "session"
+    if use_session:
+        try:
+            slots = parse_utc_slots(args.utc_slots)
+        except ValueError as e:
+            LOG.error("%s", e)
+            sys.exit(1)
+        grace = max(1, int(config.RETRAIN_SESSION_GRACE_MINUTES))
+        poll_s = max(15.0, float(config.RETRAIN_SCHEDULER_POLL_S))
+        initial_delay = max(0.0, float(args.initial_delay))
+        if initial_delay > 0:
+            LOG.info("Waiting %.0fs before session scheduler starts …", initial_delay)
+            time.sleep(initial_delay)
+        labels = ", ".join(_slot_label(h, m) for h, m in slots)
+        LOG.info(
+            "Session auto-retrain: UTC slots [%s], grace=%d min, poll=%.0fs — same pipeline as train_full_parity.sh",
+            labels,
+            grace,
+            poll_s,
+        )
+        state = _load_session_state()
+        while True:
+            now = datetime.now(timezone.utc)
+            today = now.date().isoformat()
+            for hour, minute in slots:
+                key = _slot_label(hour, minute)
+                slot_start = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+                slot_end = slot_start + timedelta(minutes=grace)
+                if slot_start <= now < slot_end and state.get(key) != today:
+                    LOG.info("UTC session slot %s — starting retrain (date %s)", key, today)
+                    cycle()
+                    state[key] = today
+                    _save_session_state(state)
+            time.sleep(poll_s)
         return
 
     initial_delay = max(0.0, float(args.initial_delay))

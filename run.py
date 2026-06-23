@@ -44,16 +44,40 @@ def main():
     log.info("Initialising database…")
     db.init_db()
 
+    state = {
+        "live_predictor": None,
+        "ws_client": None,
+        "orderbook_recorder": None,
+        "tape_recorder": None,
+        "boot_status": "starting",
+    }
+
+    import threading
+
+    dash_thread = threading.Thread(
+        target=run_dashboard,
+        args=(state,),
+        name="dashboard",
+        daemon=False,
+    )
+    dash_thread.start()
+    log.info(
+        "Dashboard starting on http://localhost:%d (predictor still booting…)",
+        config.DASHBOARD_PORT,
+    )
+
     log.info("Starting orderbook recorder…")
     ob = OrderbookRecorder()
     ob.start()
+    state["orderbook_recorder"] = ob
 
     log.info("Starting aggressive-trade tape recorder…")
     tape = TapeRecorder()
+    state["tape_recorder"] = tape
 
     log.info("Starting live predictor…")
     lp = LivePredictor(orderbook_recorder=ob, tape_recorder=tape)
-    lp.bootstrap_history_from_parquet()
+    state["live_predictor"] = lp
     lp.start()
 
     log.info("Starting Binance websocket…")
@@ -63,13 +87,13 @@ def main():
         on_agg_trade=tape.on_agg_trade,
     )
     ws.start()
+    state["ws_client"] = ws
 
-    state = {
-        "live_predictor": lp,
-        "ws_client": ws,
-        "orderbook_recorder": ob,
-        "tape_recorder": tape,
-    }
+    log.info("Warming predictor history (WS already live)…")
+    lp.bootstrap_history_from_parquet()
+    lp.bootstrap_current_candle_buffer()
+    state["boot_status"] = "ready"
+    log.info("All services ready")
 
     def shutdown(*_):
         log.info("Shutting down…")
@@ -82,9 +106,7 @@ def main():
     signal.signal(signal.SIGINT, shutdown)
     signal.signal(signal.SIGTERM, shutdown)
 
-    log.info("Starting dashboard on http://localhost:%d", config.DASHBOARD_PORT)
-    # This blocks the main thread (Flask dev server).
-    run_dashboard(state)
+    dash_thread.join()
 
 
 if __name__ == "__main__":

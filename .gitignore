@@ -27,3 +27,13 @@ storage/logs/
 .vscode/
 .DS_Store
 .cursor/
+
+# Polymarket trader secrets (use Fly secrets for live)
+trading/polymarket_api.json
+trading/trading_wallet.json
+trading/ai_trader_state.json
+trading/paper_live_state.json
+trading/paper_scalp*.json
+trading/*.log
+trading/analysis_loss_report.json
+paper_live_state.json

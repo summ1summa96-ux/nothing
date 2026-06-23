@@ -19,6 +19,12 @@ if ! "$FLY" status -a "$APP" &>/dev/null; then
   "$FLY" apps create "$APP" --org personal 2>/dev/null || "$FLY" apps create "$APP"
 fi
 
+VOL_NAME="btc_storage"
+if ! "$FLY" volumes list -a "$APP" 2>/dev/null | grep -q "$VOL_NAME"; then
+  echo "Creating volume $VOL_NAME (20GB) in ${REGION:-ams} …"
+  "$FLY" volumes create "$VOL_NAME" --region "${REGION:-ams}" --size 20 -a "$APP" -y
+fi
+
 echo "Deploying $APP …"
 "$FLY" deploy --remote-only -a "$APP"
 

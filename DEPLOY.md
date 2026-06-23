@@ -5,7 +5,7 @@ One Docker container runs **both**:
 1. **`run.py`** — Binance websocket, live predictor, Flask dashboard (`0.0.0.0`, port from **`PORT`**).
 2. **`scripts.auto_retrain_scheduler`** — same pipeline as localhost **`./scripts/train_full_parity.sh`**: wipe raw → download **90 days** → `build_dataset --max-candles 12000` → **`scripts.train`** (walk-forward CV) → **`train_on_patterns`**. Fly defaults use **`FAST_RETRAIN=0`** so metrics in **`storage/models/backtest_report.json`** match a full local train.
 
-**Scheduled retrains** default to **once per day** (`AUTO_RETRAIN_INTERVAL_S=86400`) — a full 90-day rebuild every hour is usually too heavy for one VM.
+**Scheduled retrains** default to **every hour** (`AUTO_RETRAIN_INTERVAL_S=3600`) on Fly — same full pipeline as `./scripts/train_full_parity.sh`, runs in the container **24/7** (no laptop required).
 
 **`MODEL_RELOAD_INTERVAL_S=180`** reloads the booster after training without restarting the container.
 
@@ -33,7 +33,7 @@ gh auth login
 git push -u origin main
 ```
 
-Large runtime folders (`storage/raw`, models, DB) are **gitignored** — each cloud instance builds its own data.
+Large runtime folders (`storage/raw`, models, DB) are **gitignored** — on Fly they live on a **persistent volume** (`btc_storage` → `/app/storage`) so raw data, models, and the predictions SQLite DB survive restarts and deploys.
 
 ---
 
@@ -61,7 +61,8 @@ Large runtime folders (`storage/raw`, models, DB) are **gitignored** — each cl
 | `RETRAIN_HISTORY_DAYS` | `90` | Binance Vision download depth (~3 months) |
 | `RETRAIN_MAX_CANDLES` | `12000` | Tail cap before feature engineering (matches typical local RAM cap) |
 | `RETRAIN_SKIP_PATTERN` | `0` | **`0`** = run `train_on_patterns` after full train |
-| `AUTO_RETRAIN_INTERVAL_S` | `86400` | Seconds between full retrains (daily) |
+| `AUTO_RETRAIN_INTERVAL_S` | `3600` | Seconds between full retrains (**hourly**) |
+| `AUTO_RETRAIN_INITIAL_DELAY_S` | `120` | Wait after boot before first retrain (lets live WS connect) |
 | `MODEL_RELOAD_INTERVAL_S` | `180` | Reload booster from disk |
 
 ---
@@ -71,9 +72,13 @@ Large runtime folders (`storage/raw`, models, DB) are **gitignored** — each cl
 ```bash
 fly auth login
 fly apps create YOUR-UNIQUE-APP-NAME   # if new
+# One-time persistent disk (skip if volume already exists):
+fly volumes create btc_storage --region ams --size 20 -a YOUR-UNIQUE-APP-NAME
 # Set app name in fly.toml, then:
-fly deploy
+./scripts/deploy_fly.sh
 ```
+
+Or use `./scripts/deploy_fly.sh` — it creates the volume when missing, then deploys.
 
 GitHub Actions deploy (one-time): add secret **`FLY_API_TOKEN`** → **Actions → Deploy Fly.io → Run workflow**.
 

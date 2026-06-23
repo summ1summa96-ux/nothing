@@ -9,9 +9,13 @@ primary_region = "ams"
 
 [env]
   PORT = "5003"
-  MODEL_RELOAD_INTERVAL_S = "60"
-  AUTO_RETRAIN_INTERVAL_S = "86400"
-  AUTO_RETRAIN_INITIAL_DELAY_S = "0"
+  MODEL_RELOAD_INTERVAL_S = "180"
+  # Full retrain at liquidity session times (same pipeline as train_full_parity.sh).
+  DISABLE_HOSTED_RETRAIN = "0"
+  AUTO_RETRAIN_MODE = "session"
+  RETRAIN_UTC_SLOTS = "07:00,13:00,16:00,22:00"
+  AUTO_RETRAIN_INTERVAL_S = "3600"
+  AUTO_RETRAIN_INITIAL_DELAY_S = "120"
   RETRAIN_DOWNLOAD_WORKERS = "6"
   RETRAIN_HISTORY_DAYS = "90"
   RETRAIN_MAX_CANDLES = "12000"
@@ -20,6 +24,14 @@ primary_region = "ams"
   RETRAIN_FORCE_DOWNLOAD = "1"
   RETRAIN_SKIP_PATTERN = "0"
   FAST_RETRAIN = "0"
+  # Polymarket portfolio panel (public proxy address — no private key on predictor)
+  POLY_WALLET_ADDRESS = "0x535970c8205f1342fab97dd2d90bbb8e71467fa2"
+  # Fly private network (predictor → trader snapshot HTTP on :8080)
+  # Trader pushes live CLOB cash via POST (see TRADER_SNAPSHOT_PUSH_URL on trader app)
+  TRADER_SNAPSHOT_SECRET = "btc-trader-snapshot-v1"
+  PAPER_SCALP_PUSH_SECRET = "btc-trader-snapshot-v1"
+  POLY_PORTFOLIO_CACHE_S = "8"
+  STATUS_CACHE_TTL_S = "0.8"
 
 [http_service]
   internal_port = 5003
@@ -30,13 +42,18 @@ primary_region = "ams"
   processes = ["app"]
 
   [[http_service.checks]]
-    grace_period = "120s"
-    interval = "30s"
+    grace_period = "30s"
+    interval = "15s"
     method = "GET"
-    path = "/api/status"
-    timeout = "12s"
+    path = "/api/health"
+    timeout = "5s"
 
+# shared-cpu-* caps at 8GB; performance-8x = 8 cores + 16GB (needed for 90d aggregation)
 [[vm]]
-  memory = "4096mb"
-  cpu_kind = "shared"
-  cpus = 2
+  size = "performance-8x"
+
+# Persist raw CSVs, models, SQLite predictions DB across deploys/restarts
+[mounts]
+  source = "btc_storage"
+  destination = "/app/storage"
+  initial_size = "20gb"

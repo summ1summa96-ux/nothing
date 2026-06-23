@@ -97,25 +97,25 @@ class BinanceWS:
         while not self._stop.wait(timeout=12):
             if self._stop.is_set():
                 break
-            silent = (
-                self.connected
-                and self.ws is not None
-                and (time.time() - self.last_msg_ts) > float(config.HEARTBEAT_TIMEOUT_S)
+            if self.last_msg_ts <= 0:
+                continue
+            stale_s = time.time() - self.last_msg_ts
+            if stale_s <= float(config.HEARTBEAT_TIMEOUT_S):
+                continue
+            # Stale whether still "connected" or hung inside run_forever without frames.
+            log.warning(
+                "WS watchdog: no frame for %.0fs (connected=%s) — forcing reconnect",
+                stale_s,
+                self.connected,
             )
-            if silent:
-                stale_s = time.time() - self.last_msg_ts
-                log.warning(
-                    "WS watchdog: silent %.0fs while marked connected — forcing reconnect",
-                    stale_s,
-                )
-                self.connected = False
-                sock = self.ws
-                self.ws = None
-                if sock is not None:
-                    try:
-                        sock.close()
-                    except Exception:  # noqa: BLE001
-                        pass
+            self.connected = False
+            sock = self.ws
+            self.ws = None
+            if sock is not None:
+                try:
+                    sock.close()
+                except Exception:  # noqa: BLE001
+                    pass
 
     # ---- WS handlers ---------------------------------------------------
 

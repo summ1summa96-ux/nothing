@@ -6,7 +6,16 @@ services:
     environment:
       PORT: "5003"
       MODEL_RELOAD_INTERVAL_S: "180"
+      FAST_RETRAIN: "0"
+      RETRAIN_HISTORY_DAYS: "90"
+      RETRAIN_MAX_CANDLES: "12000"
+      RETRAIN_FORCE_DOWNLOAD: "1"
+      RETRAIN_SKIP_PATTERN: "0"
+      AUTO_RETRAIN_MODE: "session"
+      RETRAIN_UTC_SLOTS: "07:00,13:00,16:00,22:00"
       AUTO_RETRAIN_INTERVAL_S: "3600"
+      AUTO_RETRAIN_INITIAL_DELAY_S: "120"
+      RETRAIN_DOWNLOAD_WORKERS: "6"
     volumes:
       - btc-storage:/app/storage
 

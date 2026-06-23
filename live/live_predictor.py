@@ -36,6 +36,7 @@ from features.engineer import (
     add_interaction_features,
     add_time_features,
 )
+from live.rest_quote import fetch_5m_kline, fetch_1s_klines
 from models.pattern_memory import PatternMemory
 from models.predictor_model import PredictorModel
 
@@ -102,6 +103,49 @@ class LivePredictor:
         except Exception as e:  # noqa: BLE001
             log.warning("History bootstrap failed: %s", e)
 
+    def bootstrap_current_candle_buffer(self) -> int:
+        """After deploy/restart: refill 1s buffer from Binance REST (WS alone starts at 0)."""
+        now_ms = int(time.time() * 1000)
+        cur = candle_open_for_ms(now_ms)
+        end_ms = min(now_ms - 1000, cur + config.CANDLE_SECONDS * 1000 - 1000)
+        if end_ms <= cur:
+            return 0
+        rows = fetch_1s_klines(cur, config.SYMBOL, end_ms=end_ms)
+        if not rows:
+            return 0
+        with self._lock:
+            existing = {int(r["sec_open_ms"]) for r in self._buffers.get(cur, [])}
+            added = 0
+            for sec in rows:
+                ts = int(sec["sec_open_ms"])
+                if ts in existing:
+                    continue
+                self._buffers[cur].append(sec)
+                existing.add(ts)
+                added += 1
+            self._buffers[cur].sort(key=lambda r: r["sec_open_ms"])
+            if self._buffers[cur]:
+                last = self._buffers[cur][-1]
+                self.latest_price = float(last["close"])
+                self.latest_price_ts = int(last["sec_open_ms"])
+        if added:
+            log.info(
+                "REST backfill: %d × 1s bars for candle %s (buffer now %d)",
+                added,
+                cur,
+                len(self._buffers.get(cur, [])),
+            )
+        sec_into = (now_ms - cur) // 1000
+        if (
+            added
+            and sec_into >= config.PREDICT_AT_SECOND
+            and sec_into <= 120
+            and cur not in self._predicted
+            and len(self._buffers.get(cur, [])) >= config.PREDICT_AT_SECOND - 5
+        ):
+            self._fire_prediction(cur, sec_into)
+        return added
+
     # ------------------------------------------------------------------
     # WS callbacks
     # ------------------------------------------------------------------
@@ -160,6 +204,12 @@ class LivePredictor:
     def start(self):
         if self._tick_thread and self._tick_thread.is_alive():
             return
+        try:
+            n = db.reconcile_finalized_outcomes(120)
+            if n:
+                log.info("Startup: fixed %d stale prediction outcomes", n)
+        except Exception as e:  # noqa: BLE001
+            log.warning("Startup outcome reconcile failed: %s", e)
         self._stop.clear()
         self._tick_thread = threading.Thread(target=self._tick_loop,
                                               daemon=True,
@@ -213,10 +263,14 @@ class LivePredictor:
                 if cand_ms + config.CANDLE_SECONDS * 1000 + 2000 < now_ms:
                     self._finalize_candle(cand_ms)
 
-            # GC old buffers
+            if seconds_into % 30 == 0:
+                self._backfill_db_pending(now_ms)
+                self._backfill_missed_predictions(now_ms)
+
+            # GC old buffers (only candles already finalized)
             cutoff = current_candle - 2 * config.CANDLE_SECONDS * 1000
             for cm in list(self._buffers.keys()):
-                if cm < cutoff:
+                if cm < cutoff and cm not in self._predicted:
                     del self._buffers[cm]
 
     # ------------------------------------------------------------------
@@ -240,9 +294,10 @@ class LivePredictor:
         # 2) Build the synthetic row + history for cross-candle features.
         # Current row = a placeholder so cross-candle features (which only use
         # PREVIOUS candle stats via shift(>=1)) can be computed properly.
+        canon_open = self._candle_open_price(candle_open_ms, secs_window)
         current_row = {"candle_open_ms": candle_open_ms,
-                       "open": secs_window[0]["open"],
-                       "close": secs_window[0]["open"]}  # placeholder
+                       "open": canon_open,
+                       "close": canon_open}  # placeholder
         current_row.update(intra)
         for k, v in f90.items():
             current_row[k] = v
@@ -281,12 +336,17 @@ class LivePredictor:
         return last_row
 
     def _fire_prediction(self, candle_open_ms: int, seconds_into: int):
+        secs = sorted(
+            self._buffers.get(candle_open_ms, []),
+            key=lambda r: r["sec_open_ms"],
+        )
+        secs_window = secs[: config.PREDICT_AT_SECOND]
+
         feats = self._build_features_at_90s(candle_open_ms)
         if not feats:
             return
         if not self.model.is_ready():
-            log.info("Model not ready — skipping prediction for candle %d", candle_open_ms)
-            self._predicted[candle_open_ms] = True
+            log.info("Model not ready — will retry prediction for candle %d", candle_open_ms)
             return
 
         # Main model prediction
@@ -307,7 +367,7 @@ class LivePredictor:
         result["memory_n_neighbors"] = blended["memory_n_neighbors"]
         result["hour_of_week"] = blended["hour_of_week"]
 
-        open_price = self._buffers[candle_open_ms][0]["open"]
+        open_price = self._candle_open_price(candle_open_ms, secs_window)
         price_now = self.latest_price or open_price
 
         # Sanitize for JSON / SQLite (drop NaN/Inf, drop non-scalar)
@@ -320,13 +380,19 @@ class LivePredictor:
         # So pattern_memory can log main-model proba after blend (pred_proba in row is blended)
         clean_feats["_main_proba_up"] = main_proba
 
+        proba_up = _nan_safe(float(result["proba_up"]))
+        if proba_up is None:
+            proba_up = _nan_safe(main_proba) or 0.5
+        pred_dir = 1 if proba_up >= 0.5 else 0
+        confidence = float(abs(proba_up - 0.5) * 2)
+
         row = {
             "candle_open_ms": candle_open_ms,
             "predicted_at_ms": int(time.time() * 1000),
             "seconds_into": int(seconds_into),
-            "pred_dir": int(result["pred_dir"]),
-            "pred_proba": float(result["proba_up"]),
-            "confidence": float(result["confidence"]),
+            "pred_dir": pred_dir,
+            "pred_proba": proba_up,
+            "confidence": confidence,
             "open_price": float(open_price),
             "price_at_pred": float(price_now),
             "model_version": result["model_version"],
@@ -343,17 +409,117 @@ class LivePredictor:
     # Finalization & failure analysis
     # ------------------------------------------------------------------
 
-    def _finalize_candle(self, candle_open_ms: int):
-        secs = sorted(self._buffers.get(candle_open_ms, []),
-                       key=lambda r: r["sec_open_ms"])
-        if len(secs) < 60:
-            log.debug("Candle %d has only %d secs — waiting", candle_open_ms, len(secs))
+    def _backfill_missed_predictions(self, now_ms: int) -> None:
+        """Fill gaps when tick was broken (last ~4 candles if buffer still on disk)."""
+        current = candle_open_for_ms(now_ms)
+        lookback = 4
+        cm = current - lookback * config.CANDLE_SECONDS * 1000
+        while cm <= current:
+            if self._get_prediction(cm) is not None or cm in self._predicted:
+                cm += config.CANDLE_SECONDS * 1000
+                continue
+            sec_into = int((now_ms - cm) // 1000)
+            if sec_into >= config.PREDICT_AT_SECOND and len(
+                self._buffers.get(cm, [])
+            ) >= config.PREDICT_AT_SECOND - 5:
+                self._fire_prediction(cm, min(sec_into, 120))
+            cm += config.CANDLE_SECONDS * 1000
+
+    def _backfill_db_pending(self, now_ms: int) -> None:
+        """Close out DB rows stuck pending when WS buffer was incomplete."""
+        try:
+            rows = db.recent_predictions(30)
+        except Exception as e:  # noqa: BLE001
+            log.debug("pending backfill list failed: %s", e)
             return
-        df = pd.DataFrame(secs)
-        intra = _intra_features(df)
-        close_price = intra["close"]
-        open_price = intra["open"]
+        for row in rows:
+            if row.get("actual_dir") is not None:
+                continue
+            cm = int(row["candle_open_ms"])
+            if cm + config.CANDLE_SECONDS * 1000 + 30_000 > now_ms:
+                continue
+            self._finalize_candle(cm)
+        try:
+            db.reconcile_finalized_outcomes(30)
+        except Exception as e:  # noqa: BLE001
+            log.debug("periodic reconcile failed: %s", e)
+
+    def _candle_open_price(self, candle_open_ms: int, secs: list[dict]) -> float:
+        """Canonical candle open: first 1s row at bucket start, else Binance 5m REST."""
+        for row in sorted(secs, key=lambda r: r["sec_open_ms"]):
+            if int(row["sec_open_ms"]) == int(candle_open_ms):
+                return float(row["open"])
+        if secs:
+            return float(sorted(secs, key=lambda r: r["sec_open_ms"])[0]["open"])
+        ohlc = fetch_5m_kline(candle_open_ms, config.SYMBOL)
+        return float(ohlc["open"]) if ohlc else 0.0
+
+    def _canonical_candle_ohlc(
+        self, candle_open_ms: int, now_ms: int | None = None
+    ) -> dict | None:
+        """Authoritative 5m OHLC for outcomes — Binance REST first, dense buffer fallback."""
+        now_ms = now_ms or int(time.time() * 1000)
+        candle_end = candle_open_ms + config.CANDLE_SECONDS * 1000
+        # Binance may lag a few seconds after bucket close.
+        if now_ms < candle_end + 3000:
+            return None
+
+        retries = 4 if now_ms < candle_end + 15_000 else 2
+        ohlc = fetch_5m_kline(
+            candle_open_ms,
+            config.SYMBOL,
+            retries=retries,
+            retry_delay_s=0.75,
+        )
+        if ohlc:
+            return ohlc
+
+        secs = sorted(
+            self._buffers.get(candle_open_ms, []),
+            key=lambda r: r["sec_open_ms"],
+        )
+        if len(secs) >= 280:
+            intra = _intra_features(pd.DataFrame(secs))
+            return {
+                "open": float(intra["open"]),
+                "high": float(intra["high"]),
+                "low": float(intra["low"]),
+                "close": float(intra["close"]),
+                "source": "buffer",
+            }
+        return None
+
+    def _finalize_candle(self, candle_open_ms: int):
+        now_ms = int(time.time() * 1000)
+        ohlc = self._canonical_candle_ohlc(candle_open_ms, now_ms)
+        if not ohlc:
+            if candle_open_ms + config.CANDLE_SECONDS * 1000 + 45_000 > now_ms:
+                return
+            log.warning(
+                "Cannot finalize candle %d: no REST kline and buffer=%d secs",
+                candle_open_ms,
+                len(self._buffers.get(candle_open_ms, [])),
+            )
+            return
+
+        open_price = float(ohlc["open"])
+        close_price = float(ohlc["close"])
         actual_dir = 1 if close_price > open_price else 0
+        intra = {
+            "open": open_price,
+            "close": close_price,
+            "high": float(ohlc.get("high", open_price)),
+            "low": float(ohlc.get("low", open_price)),
+            "candle_open_ms": candle_open_ms,
+        }
+        if ohlc.get("source") == "buffer":
+            log.info(
+                "Finalize candle %d via 1s buffer (%d secs); REST unavailable",
+                candle_open_ms,
+                len(self._buffers.get(candle_open_ms, [])),
+            )
+        else:
+            log.info("Finalize candle %d via Binance 5m REST", candle_open_ms)
 
         pid = self._predicted_ids.get(candle_open_ms)
         row_pred = self._get_prediction(candle_open_ms)
@@ -363,7 +529,9 @@ class LivePredictor:
             self._predicted_ids.pop(candle_open_ms, None)
             return
         correct = int(row_pred["pred_dir"] == actual_dir)
-        db.finalize_prediction(candle_open_ms, close_price, actual_dir, correct)
+        db.finalize_prediction(
+            candle_open_ms, open_price, close_price, actual_dir, correct
+        )
         log.info("DONE candle=%s open=%.2f close=%.2f actual=%s pred=%s -> %s",
                  candle_open_ms, open_price, close_price,
                  "UP" if actual_dir else "DOWN",

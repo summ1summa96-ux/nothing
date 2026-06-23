@@ -91,17 +91,80 @@ def insert_prediction(row: dict[str, Any]) -> int:
         return cur.lastrowid
 
 
-def finalize_prediction(candle_open_ms: int, close_price: float,
-                        actual_dir: int, correct: int) -> None:
+def finalize_prediction(
+    candle_open_ms: int,
+    open_price: float,
+    close_price: float,
+    actual_dir: int,
+    correct: int,
+) -> None:
+    """Persist canonical candle OHLC + outcome (open and close must match actual_dir)."""
     sql = """
     UPDATE predictions
-       SET close_price = ?, actual_dir = ?, correct = ?, closed_at_ms = ?
+       SET open_price = ?, close_price = ?, actual_dir = ?, correct = ?, closed_at_ms = ?
      WHERE candle_open_ms = ?
     """
     with connect() as conn:
-        conn.execute(sql, (close_price, actual_dir, correct, now_ms(),
-                           candle_open_ms))
+        conn.execute(
+            sql,
+            (open_price, close_price, actual_dir, correct, now_ms(), candle_open_ms),
+        )
         conn.commit()
+
+
+def reconcile_finalized_outcomes(limit: int = 80) -> int:
+    """Re-fetch Binance 5m OHLC and fix rows where actual_dir disagrees with prices."""
+    from live.rest_quote import fetch_5m_kline
+
+    import config
+
+    fixed = 0
+    with connect() as conn:
+        rows = conn.execute(
+            """
+            SELECT candle_open_ms, pred_dir, open_price, close_price, actual_dir
+              FROM predictions
+             WHERE close_price IS NOT NULL
+             ORDER BY candle_open_ms DESC
+             LIMIT ?
+            """,
+            (limit,),
+        ).fetchall()
+        for r in rows:
+            cm = int(r["candle_open_ms"])
+            ohlc = fetch_5m_kline(cm, config.SYMBOL)
+            if not ohlc:
+                continue
+            o = float(ohlc["open"])
+            c = float(ohlc["close"])
+            actual = 1 if c > o else 0
+            stored_actual = r["actual_dir"]
+            stored_open = float(r["open_price"] or 0)
+            stored_close = float(r["close_price"] or 0)
+            pred_dir = int(r["pred_dir"])
+            needs_fix = (
+                stored_actual is None
+                or int(stored_actual) != actual
+                or abs(stored_open - o) > 0.02
+                or abs(stored_close - c) > 0.02
+            )
+            if not needs_fix:
+                continue
+            correct = int(pred_dir == actual)
+            conn.execute(
+                """
+                UPDATE predictions
+                   SET open_price = ?, close_price = ?, actual_dir = ?, correct = ?
+                 WHERE candle_open_ms = ?
+                """,
+                (o, c, actual, correct, cm),
+            )
+            fixed += 1
+        if fixed:
+            conn.commit()
+    if fixed:
+        log.info("Reconciled %d prediction outcome(s) from Binance 5m klines", fixed)
+    return fixed
 
 
 def recent_predictions(limit: int = 50) -> list[dict]:

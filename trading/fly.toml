@@ -1,6 +1,6 @@
-# LIVE auto-trader 24/7 — polls hosted predictor, trades Polymarket 5m markets.
-# Deploy: ./scripts/deploy_trader_live_fly.sh
-app = "btc-ai-trader-dharan"
+# Paper trading with SAME filters as live (90% conf, 65-76¢, stop 55¢, hunt to 285s).
+# Deploy: scripts/deploy_paper_scalp_fly.sh
+app = "btc-ai-trader-sum1"
 primary_region = "ams"
 
 [build]
@@ -9,34 +9,43 @@ primary_region = "ams"
 
 [env]
   PREDICTOR_URL = "https://btc-predictor-dharanidharan.fly.dev"
+  PREDICTOR_HTTP_TIMEOUT = "15"
   MIN_CONFIDENCE = "0.90"
-  MAX_EDGE_PRICE = "0.76"
+  MAX_EDGE_PRICE = "0.75"
+  REENTRY_MAX_EDGE_PRICE = "0.75"
+  MIN_ENTRY_EDGE_PRICE = "0.65"
+  REENTRY_MIN_EDGE_PRICE = "0.65"
+  REENTRY_POLL_INTERVAL = "0.05"
+  MAX_TRADES_PER_CANDLE = "3"
+  REENTRY_AFTER_STOP_ENABLED = "1"
   TRADE_SIZE_USDC = "1.00"
+  PAPER_CAPITAL_USDC = "100"
   STOP_LOSS_PRICE = "0.55"
   STOP_LOSS_ENABLED = "1"
-  STOP_LOSS_POLL = "0.25"
-  STOP_LOSS_USE_UI_MID = "1"
-  STOP_LOSS_USE_BID = "1"
-  QUICK_EXEC_RETRIES = "3"
-  QUICK_EXEC_RETRY_DELAY = "0.15"
-  POSITION_WATCH_LOG_SEC = "15"
-  TRADE_MONITOR_MAX_AGE_SEC = "1800"
-  POLL_INTERVAL = "1.0"
+  STOP_LOSS_POLL = "0.05"
+  STOP_LOSS_USE_BID = "0"
+  QUICK_EXEC_RETRIES = "6"
+  QUICK_EXEC_RETRY_DELAY = "0.02"
+  QUICK_EXEC_SLIP_TICKS = "0.005,0.01,0.02,0.03"
+  STOP_LOSS_SLIP_TICKS = "0.01,0.02,0.03,0.05,0.08"
+  BOOK_HTTP_TIMEOUT = "1.2"
+  MID_HTTP_TIMEOUT = "1.0"
+  CLOB_WS_ENABLED = "1"
+  CLOB_WS_STALE_SEC = "2.5"
+  CLOB_WS_IDLE_DROP_SEC = "180"
+  FORCE_EXIT_LAST_SEC = "3"
+  PAPER_FORCE_EXIT_SEC = "297"
+  PRICE_HUNT_UNTIL_SEC = "285"
   SIGNAL_SEC_MIN = "90"
   SIGNAL_SEC_MAX = "120"
-  PRICE_HUNT_UNTIL_SEC = "285"
-  ARMED_POLL_INTERVAL = "2.0"
-  REDEEM_EVERY_N = "2"
-  REDEEM_INTERVAL_SEC = "300"
-  REDEEM_ON_STARTUP = "1"
-  REDEEM_WHEN_LOW_BALANCE = "1"
-  POLYGON_RPC_URL = "https://polygon-bor-rpc.publicnode.com"
-  # Proxy wallet 0x5359… ($20): signer 0x36ff5… uses type 1 (set via Fly secret)
-  POLY_SIGNATURE_TYPE = "1"
+  ARMED_POLL_INTERVAL = "0.05"
+  POLL_INTERVAL = "0.15"
+  TRADER_STATE_FILE = "/app/data/paper_live_state.json"
+  PAPER_SCALP_PUSH_URL = "https://btc-predictor-dharanidharan.fly.dev/api/paper-scalp-ingest"
+  PAPER_SCALP_PUSH_SECRET = "btc-trader-snapshot-v1"
 
-# Keep one machine always running (no HTTP service = background worker).
 [processes]
-  app = "python -u btc_ai_autotrader.py --live"
+  app = "python -u btc_ai_autotrader.py --paper"
 
 [[vm]]
   size = "shared-cpu-1x"

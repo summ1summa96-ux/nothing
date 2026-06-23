@@ -115,6 +115,9 @@ RETRAIN_MAX_CANDLES = int(os.environ.get("RETRAIN_MAX_CANDLES", "12000"))
 RETRAIN_PATTERN_TOP_K = 100
 AUTO_RETRAIN_INTERVAL_S = int(os.environ.get("AUTO_RETRAIN_INTERVAL_S", "3600"))
 AUTO_RETRAIN_INITIAL_DELAY_S = int(os.environ.get("AUTO_RETRAIN_INITIAL_DELAY_S", "0"))
+# interval = every AUTO_RETRAIN_INTERVAL_S; session = once per UTC slot in RETRAIN_UTC_SLOTS
+AUTO_RETRAIN_MODE = os.environ.get("AUTO_RETRAIN_MODE", "interval").strip().lower()
+RETRAIN_UTC_SLOTS = os.environ.get("RETRAIN_UTC_SLOTS", "07:00,13:00,16:00,22:00")
 RETRAIN_DOWNLOAD_WORKERS = int(os.environ.get("RETRAIN_DOWNLOAD_WORKERS", "6"))
 RETRAIN_FORCE_DOWNLOAD = os.environ.get("RETRAIN_FORCE_DOWNLOAD", "1").lower() in ("1", "true", "yes")
 RETRAIN_SKIP_PATTERN = os.environ.get("RETRAIN_SKIP_PATTERN", "").lower() in ("1", "true", "yes")

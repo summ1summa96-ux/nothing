@@ -10,27 +10,34 @@ Endpoints:
   /api/candle_insight     latest close vs previous: biggest feature moves + memory
   /api/feature_importance feature importance from training
   /api/backtest_report    last training run's backtest
+  /api/polymarket/portfolio  Polymarket wallet: positions, activity, cash (read-only)
+  /api/paper-scalp           Cloud paper scalp-loop results ($100 bankroll)
+  /api/paper-scalp-ingest    POST from Fly paper bot
 """
 from __future__ import annotations
 
 import json
 import logging
 import math
+import os
 import sqlite3
 import time
 from pathlib import Path
 
-from flask import Flask, jsonify, render_template
+from flask import Flask, jsonify, render_template, request
 from flask_cors import CORS
 
 import config
 import db
 from live.rest_quote import fetch_spot_price
+from live.live_predictor import candle_open_for_ms
 
 log = logging.getLogger(__name__)
 
 _rest_price_cache: dict = {"price": None, "ts": 0.0}
 _REST_PRICE_TTL_S = 3.0
+_status_cache: dict = {"payload": None, "ts": 0.0}
+_STATUS_CACHE_TTL_S = float(os.environ.get("STATUS_CACHE_TTL_S", "2.0"))
 
 
 def _cached_rest_price(symbol: str) -> float | None:
@@ -107,13 +114,42 @@ def create_app(state) -> Flask:
                                 symbol=config.SYMBOL,
                                 port=config.DASHBOARD_PORT)
 
+    @app.route("/api/health")
+    def api_health():
+        return jsonify({"ok": True, "boot_status": state.get("boot_status", "ready")})
+
     @app.route("/api/status")
     def api_status():
-        lp = state["live_predictor"]
-        ws = state["ws_client"]
-        ob = state["orderbook_recorder"]
-        out = lp.status() if lp else {}
+        now = time.time()
+        if (
+            _status_cache.get("payload") is not None
+            and now - float(_status_cache.get("ts") or 0) < _STATUS_CACHE_TTL_S
+        ):
+            return jsonify(_status_cache["payload"])
+
+        lp = state.get("live_predictor")
+        ws = state.get("ws_client")
+        ob = state.get("orderbook_recorder")
+        boot = state.get("boot_status", "ready")
         now_ms = int(time.time() * 1000)
+        if lp:
+            out = lp.status()
+        else:
+            cur = candle_open_for_ms(now_ms)
+            model_path = config.MODELS_DIR / "lgbm_main.txt"
+            out = {
+                "booting": True,
+                "boot_status": boot,
+                "now_ms": now_ms,
+                "current_candle_open_ms": cur,
+                "seconds_into_candle": (now_ms - cur) // 1000,
+                "buffered_seconds": 0,
+                "predicted_this_candle": False,
+                "latest_price": None,
+                "model_ready": model_path.exists(),
+                "model_version": "loading" if model_path.exists() else "",
+                "closed_history_len": 0,
+            }
         ob_live = ob.summary_for_api() if ob else None
         ob_age = None
         if ob_live and ob_live.get("ts_ms") is not None:
@@ -122,6 +158,22 @@ def create_app(state) -> Flask:
             except (TypeError, ValueError):
                 ob_age = None
         ws_ok = bool(ws and ws.healthy())
+        ws_connected = bool(ws and ws.connected)
+        ws_age_s = (
+            int(time.time() - ws.last_msg_ts) if ws and ws.last_msg_ts else None
+        )
+        if boot != "ready":
+            ws_status = "booting"
+        elif ws is None:
+            ws_status = "starting"
+        elif ws_ok:
+            ws_status = "live"
+        elif ws_connected:
+            ws_status = "stale"
+        elif ws_age_s is None or ws_age_s < 90:
+            ws_status = "reconnecting"
+        else:
+            ws_status = "down"
         price_age_ms = None
         if lp and getattr(lp, "latest_price_ts", None):
             try:
@@ -147,11 +199,11 @@ def create_app(state) -> Flask:
             display_src = "websocket_stale_cache"
 
         out.update({
+            "boot_status": boot,
+            "ws_status": ws_status,
             "ws_healthy": ws_ok,
-            "ws_connected": ws.healthy() if ws else False,
-            "ws_last_msg_age_s": (
-                int(time.time() - ws.last_msg_ts) if ws and ws.last_msg_ts else None
-            ),
+            "ws_connected": ws_connected,
+            "ws_last_msg_age_s": ws_age_s,
             "orderbook_latest": ob_live,
             "orderbook_ready": bool(ob_live),
             "orderbook_age_ms": ob_age,
@@ -159,6 +211,8 @@ def create_app(state) -> Flask:
             "latest_price_display": display_price,
             "latest_price_display_source": display_src,
         })
+        _status_cache["payload"] = out
+        _status_cache["ts"] = time.time()
         return jsonify(out)
 
     @app.route("/api/performance")
@@ -279,6 +333,61 @@ def create_app(state) -> Flask:
         if not p.exists():
             return jsonify({"error": "No backtest report yet — run training."})
         return jsonify(json.loads(p.read_text()))
+
+    @app.route("/api/polymarket/portfolio")
+    def api_polymarket_portfolio():
+        from .polymarket_portfolio import build_portfolio_payload
+
+        return jsonify(build_portfolio_payload())
+
+    @app.route("/api/trader-snapshot-ingest", methods=["POST"])
+    def api_trader_snapshot_ingest():
+        """Live bot pushes CLOB cash + round-trips (from btc-ai-trader-dharan)."""
+        import os
+
+        from .polymarket_portfolio import ingest_trader_snapshot
+
+        secret = os.environ.get("TRADER_SNAPSHOT_SECRET", "").strip()
+        if secret:
+            got = request.headers.get("X-Trader-Snapshot-Secret", "")
+            if got != secret:
+                return jsonify({"ok": False, "error": "unauthorized"}), 401
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return jsonify({"ok": False, "error": "expected JSON object"}), 400
+        ingest_trader_snapshot(body)
+        return jsonify({"ok": True})
+
+    @app.route("/api/live-trader")
+    def api_live_trader():
+        from .live_trader_store import get_live_trader_dashboard
+
+        return jsonify(get_live_trader_dashboard())
+
+    @app.route("/api/paper-scalp")
+    def api_paper_scalp():
+        from .paper_scalp_store import get_paper_scalp_dashboard
+
+        return jsonify(get_paper_scalp_dashboard())
+
+    @app.route("/api/paper-scalp-ingest", methods=["POST"])
+    def api_paper_scalp_ingest():
+        import os
+
+        from .paper_scalp_store import ingest_paper_scalp
+
+        secret = os.environ.get("PAPER_SCALP_PUSH_SECRET", "").strip()
+        if not secret:
+            secret = os.environ.get("TRADER_SNAPSHOT_SECRET", "").strip()
+        if secret:
+            got = request.headers.get("X-Paper-Scalp-Secret", "")
+            if got != secret:
+                return jsonify({"ok": False, "error": "unauthorized"}), 401
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return jsonify({"ok": False, "error": "expected JSON object"}), 400
+        ingest_paper_scalp(body)
+        return jsonify({"ok": True})
 
     return app
 
