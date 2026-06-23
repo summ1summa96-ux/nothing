@@ -78,7 +78,7 @@ def parse_ts(s: str) -> float:
 
 
 def load_preds() -> dict[int, dict]:
-    url = "https://btc-predictor-dharanidharan.fly.dev/api/predictions?limit=500"
+    url = "https://btc-predictor-sum1.fly.dev/api/predictions?limit=500"
     with urllib.request.urlopen(url, timeout=30) as r:
         rows = json.load(r)
     out = {}

@@ -18,7 +18,7 @@ from scripts.export_row_format import confidence_fields
 
 DEFAULT_STATE = ROOT / "trading" / "paper_live_state.json"
 EXPORT_DIR = ROOT / "storage" / "exports"
-PREDICTOR_URL = "https://btc-predictor-dharanidharan.fly.dev"
+PREDICTOR_URL = "https://btc-predictor-sum1.fly.dev"
 
 
 def parse_ts(s: str | None) -> datetime | None:

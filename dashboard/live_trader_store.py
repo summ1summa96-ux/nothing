@@ -54,5 +54,5 @@ def get_live_trader_dashboard() -> dict:
             pass
     return {
         "enabled": False,
-        "message": "Live bot has not reported yet. Deploy btc-ai-trader-dharan with --live.",
+        "message": "Live bot has not reported yet. Deploy btc-ai-trader-sum1 with --live.",
     }

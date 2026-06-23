@@ -8,12 +8,12 @@ docker build -t btc-trader-selftest .
 echo "==> Shield self-test"
 docker run --rm \
   -e TRADER_STATE_FILE=/tmp/shield_state.json \
-  -e PREDICTOR_URL="${PREDICTOR_URL:-https://btc-predictor-dharanidharan.fly.dev}" \
+  -e PREDICTOR_URL="${PREDICTOR_URL:-https://btc-predictor-sum1.fly.dev}" \
   btc-trader-selftest \
   python -u btc_ai_autotrader.py --test-shields
 echo "==> Predictor + CLOB connectivity (no orders)"
 docker run --rm \
-  -e PREDICTOR_URL="${PREDICTOR_URL:-https://btc-predictor-dharanidharan.fly.dev}" \
+  -e PREDICTOR_URL="${PREDICTOR_URL:-https://btc-predictor-sum1.fly.dev}" \
   btc-trader-selftest \
   python -u btc_ai_autotrader.py --test
 echo "ALL TRADER TESTS PASSED"

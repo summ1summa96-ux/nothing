@@ -342,7 +342,7 @@ def create_app(state) -> Flask:
 
     @app.route("/api/trader-snapshot-ingest", methods=["POST"])
     def api_trader_snapshot_ingest():
-        """Live bot pushes CLOB cash + round-trips (from btc-ai-trader-dharan)."""
+        """Live bot pushes CLOB cash + round-trips (from btc-ai-trader-sum1)."""
         import os
 
         from .polymarket_portfolio import ingest_trader_snapshot

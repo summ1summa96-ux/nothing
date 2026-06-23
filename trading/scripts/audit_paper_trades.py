@@ -6,7 +6,7 @@ import json
 import sys
 import urllib.request
 
-PRED = "https://btc-predictor-dharanidharan.fly.dev"
+PRED = "https://btc-predictor-sum1.fly.dev"
 ENTRY_MAX = 0.76
 STOP_MAX = 0.55
 REENTRY_MIN = 0.65

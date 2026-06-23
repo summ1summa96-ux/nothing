@@ -1,6 +1,6 @@
 # Pipeline parity: localhost:5003 ↔ Fly
 
-This document maps every stage so **local** (`python run.py` / http://localhost:5003) and **hosted** (https://btc-predictor-dharanidharan.fly.dev) use the **same code and data definitions**.
+This document maps every stage so **local** (`python run.py` / http://localhost:5003) and **hosted** (https://btc-predictor-sum1.fly.dev) use the **same code and data definitions**.
 
 Run the automated checker anytime:
 
@@ -91,7 +91,7 @@ Set `DISABLE_HOSTED_RETRAIN=1` in `fly.toml` to stop Fly from retraining over th
 
 ## 5. Paper trader (separate app)
 
-`btc-ai-trader-dharan` reads predictions from **`PREDICTOR_URL=https://btc-predictor-dharanidharan.fly.dev`** — not from localhost unless you point it there. Paper scalp pushes results to `/api/paper-scalp-ingest` on the predictor app.
+`btc-ai-trader-sum1` reads predictions from **`PREDICTOR_URL=https://btc-predictor-sum1.fly.dev`** — not from localhost unless you point it there. Paper scalp pushes results to `/api/paper-scalp-ingest` on the predictor app.
 
 ---
 

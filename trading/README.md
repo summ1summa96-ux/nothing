@@ -4,8 +4,8 @@ Paper-trading bot that polls the hosted predictor and simulates 5m UP/DOWN entri
 
 ## Deployed (paper)
 
-- **App:** `btc-ai-trader-dharan` (Fly `ams`, same region as predictor)
-- **Predictor:** https://btc-predictor-dharanidharan.fly.dev
+- **App:** `btc-ai-trader-sum1` (Fly `ams`, same region as predictor)
+- **Predictor:** https://btc-predictor-sum1.fly.dev
 
 ## Local
 
@@ -19,7 +19,7 @@ cd trading
 
 ```bash
 ./scripts/deploy_trader_fly.sh
-flyctl logs -a btc-ai-trader-dharan
+flyctl logs -a btc-ai-trader-sum1
 ```
 
 State file on volume: `/app/data/ai_trader_state.json`
@@ -32,7 +32,7 @@ After every **2** executed trades, the bot calls Polymarket’s data API for **r
 - **Live:** needs `polymarket_api.json` + `trading_wallet.json` (private key) or Fly secrets below.
 
 ```bash
-fly secrets set -a btc-ai-trader-dharan \
+fly secrets set -a btc-ai-trader-sum1 \
   POLY_WALLET_ADDRESS=0xYourProxyWallet \
   POLY_API_KEY=... POLY_SECRET=... POLY_PASSPHRASE=... \
   POLY_PRIVATE_KEY=... \

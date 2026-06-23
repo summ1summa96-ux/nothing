@@ -23,7 +23,7 @@ import requests
 
 # --- configuration (env overrides) ---
 PREDICTOR_URL = os.environ.get(
-    "PREDICTOR_URL", "https://btc-predictor-dharanidharan.fly.dev"
+    "PREDICTOR_URL", "https://btc-predictor-sum1.fly.dev"
 ).strip().rstrip("/")
 PREDICTOR_URL_FALLBACK = os.environ.get("PREDICTOR_URL_FALLBACK", "").strip().rstrip("/").rstrip("/")
 MIN_CONFIDENCE = float(os.environ.get("MIN_CONFIDENCE", "0.90"))

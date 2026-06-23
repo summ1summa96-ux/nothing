@@ -31,7 +31,22 @@ class _Handler(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self) -> None:
-        if self.path.split("?")[0] not in ("/api/snapshot", "/api/portfolio-snapshot"):
+        path = self.path.split("?")[0]
+        if path == "/":
+            body = json.dumps(
+                {
+                    "service": "btc-ai-trader-sum1",
+                    "status": "running",
+                    "snapshot": "/api/snapshot",
+                }
+            ).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if path not in ("/api/snapshot", "/api/portfolio-snapshot"):
             self.send_response(404)
             self.end_headers()
             return

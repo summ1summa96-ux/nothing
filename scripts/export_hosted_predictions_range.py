@@ -3,7 +3,7 @@
 
 Examples:
   python -m scripts.export_hosted_predictions_range --from 2026-05-22 --to 2026-05-29
-  flyctl ssh console -a btc-predictor-dharanidharan -C \\
+  flyctl ssh console -a btc-predictor-sum1 -C \\
     "cd /app && python -m scripts.export_hosted_predictions_range --from 2026-05-22 --to 2026-05-29"
 """
 from __future__ import annotations

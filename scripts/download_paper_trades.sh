@@ -2,7 +2,7 @@
 # Download paper state from Fly and export last N days of paper trades to CSV.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-APP="btc-ai-trader-dharan"
+APP="btc-ai-trader-sum1"
 FLY="${FLYCTL:-flyctl}"
 DAYS="${1:-3}"
 STATE="$ROOT/trading/paper_live_state.json"

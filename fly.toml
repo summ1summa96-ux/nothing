@@ -1,7 +1,7 @@
 # Fly.io — Amsterdam (Binance blocks US regions).
 # Match localhost:5003 — same defaults as config.py / scripts/train_full_parity.sh
 # (90d, 12k candles, full walk-forward + train_on_patterns).
-app = "btc-predictor-dharanidharan"
+app = "btc-predictor-sum1"
 primary_region = "ams"
 
 [build]
@@ -10,8 +10,8 @@ primary_region = "ams"
 [env]
   PORT = "5003"
   MODEL_RELOAD_INTERVAL_S = "180"
-  # Full retrain at liquidity session times (same pipeline as train_full_parity.sh).
-  DISABLE_HOSTED_RETRAIN = "0"
+  # Inference-only on free tier; train locally and scripts/sync_model_to_fly.sh
+  DISABLE_HOSTED_RETRAIN = "1"
   AUTO_RETRAIN_MODE = "session"
   RETRAIN_UTC_SLOTS = "07:00,13:00,16:00,22:00"
   AUTO_RETRAIN_INTERVAL_S = "3600"
@@ -48,12 +48,13 @@ primary_region = "ams"
     path = "/api/health"
     timeout = "5s"
 
-# shared-cpu-* caps at 8GB; performance-8x = 8 cores + 16GB (needed for 90d aggregation)
+# shared-cpu-2x: live inference + dashboard (train locally, sync model)
 [[vm]]
-  size = "performance-8x"
+  size = "shared-cpu-2x"
+  memory = "2gb"
 
-# Persist raw CSVs, models, SQLite predictions DB across deploys/restarts
+# Persist models + predictions DB across deploys/restarts
 [mounts]
   source = "btc_storage"
   destination = "/app/storage"
-  initial_size = "20gb"
+  initial_size = "3gb"

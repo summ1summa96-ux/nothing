@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Hot-patch btc-ai-trader-dharan when fly deploy is blocked (billing).
+# Hot-patch btc-ai-trader-sum1 when fly deploy is blocked (billing).
 # Uploads patched btc_ai_autotrader.py to the persistent volume and starts it
 # with PYTHONPATH=/app so snapshot_server imports work. Freezes the image trader.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 TRADING="$ROOT/trading"
-APP="${FLY_TRADER_APP:-btc-ai-trader-dharan}"
+APP="${FLY_TRADER_APP:-btc-ai-trader-sum1}"
 FLY="${FLYCTL:-flyctl}"
 
 echo "Uploading patched trader to /app/data on $APP …"

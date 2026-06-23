@@ -83,4 +83,4 @@ Default **`TRADE_SIZE_USDC=2.00`** (was $5) so ~$3 wallet can place one trade pl
 [TRADE] Stop-loss closed btc-updown-5m-… est pnl $-0.58
 ```
 
-Deploy: `cd trading && flyctl deploy -a btc-ai-trader-dharan`
+Deploy: `cd trading && flyctl deploy -a btc-ai-trader-sum1`

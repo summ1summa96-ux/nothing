@@ -1,6 +1,6 @@
 # Live trading (ready, not started)
 
-Paper bot on Fly (`btc-ai-trader-dharan`) uses the same code path as live; only `--paper` vs `--live` differs.
+Paper bot on Fly (`btc-ai-trader-sum1`) uses the same code path as live; only `--paper` vs `--live` differs.
 
 ## Current status
 

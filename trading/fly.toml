@@ -8,7 +8,7 @@ primary_region = "ams"
   ignorefile = ".dockerignore"
 
 [env]
-  PREDICTOR_URL = "https://btc-predictor-dharanidharan.fly.dev"
+  PREDICTOR_URL = "https://btc-predictor-sum1.fly.dev"
   PREDICTOR_HTTP_TIMEOUT = "15"
   MIN_CONFIDENCE = "0.90"
   MAX_EDGE_PRICE = "0.75"
@@ -41,7 +41,7 @@ primary_region = "ams"
   ARMED_POLL_INTERVAL = "0.05"
   POLL_INTERVAL = "0.15"
   TRADER_STATE_FILE = "/app/data/paper_live_state.json"
-  PAPER_SCALP_PUSH_URL = "https://btc-predictor-dharanidharan.fly.dev/api/paper-scalp-ingest"
+  PAPER_SCALP_PUSH_URL = "https://btc-predictor-sum1.fly.dev/api/paper-scalp-ingest"
   PAPER_SCALP_PUSH_SECRET = "btc-trader-snapshot-v1"
 
 [processes]

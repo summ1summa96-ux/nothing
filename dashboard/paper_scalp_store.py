@@ -52,5 +52,5 @@ def get_paper_scalp_dashboard() -> dict:
             pass
     return {
         "enabled": False,
-        "message": "Paper bot has not reported yet. Deploy btc-ai-trader-dharan with --paper.",
+        "message": "Paper bot has not reported yet. Deploy btc-ai-trader-sum1 with --paper.",
     }
